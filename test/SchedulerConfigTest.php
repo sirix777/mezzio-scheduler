@@ -7,6 +7,7 @@ namespace SirixTest\Mezzio\Scheduler;
 use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Sirix\Mezzio\Scheduler\Attribute\Scheduled;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\Task;
@@ -184,6 +185,21 @@ final class SchedulerConfigTest extends TestCase
                 ],
             ], 'p'];
 
+        yield 'entry null' => [
+            $plain, [
+                'tasks' => [
+                    'p' => null,
+                ],
+            ], 'p'];
+
+        yield 'entry null over an attribute' => [[
+            'c' => CronCommand::class,
+        ], [
+            'tasks' => [
+                'c' => null,
+            ],
+        ], 'c'];
+
         yield 'both cron and every' => [
             $plain, [
                 'tasks' => [
@@ -299,6 +315,18 @@ final class SchedulerConfigTest extends TestCase
         yield 'attribute with both fields' => [[
             'b' => BothFieldsCommand::class,
         ], [], 'b'];
+
+        yield 'attribute with a wrong type' => [[
+            'w' => (new #[Scheduled(every: '60')] class {})::class, // @phpstan-ignore argument.type
+        ], [], 'w'];
+
+        yield 'attribute with an unknown argument' => [[
+            'u' => (new #[Scheduled(evry: 60)] class {})::class, // @phpstan-ignore argument.unknown
+        ], [], 'u'];
+
+        yield 'repeated attribute' => [[
+            'r' => (new #[Scheduled(every: 60)] #[Scheduled(every: 90)] class {})::class, // @phpstan-ignore attribute.nonRepeatable
+        ], [], 'r'];
     }
 
     public function testTheFirstErrorWins(): void

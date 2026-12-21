@@ -7,6 +7,7 @@ namespace Sirix\Mezzio\Scheduler;
 use DateInvalidTimeZoneException;
 use DateTimeImmutable;
 use DateTimeZone;
+use Error;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionClass;
@@ -56,15 +57,22 @@ final readonly class SchedulerConfig
         $tasks    = [];
 
         foreach ($commands as $name => $serviceId) {
-            $name  = (string) $name;
-            $entry = $entries[$name] ?? null;
+            $name       = (string) $name;
+            $configured = array_key_exists($name, $entries);
+            $entry      = $configured ? $entries[$name] : [];
 
             $attribute = is_string($serviceId) && class_exists($serviceId)
                 ? (new ReflectionClass($serviceId))->getAttributes(Scheduled::class)[0] ?? null
                 : null;
 
-            if (false !== $entry && (null !== $attribute || null !== $entry)) {
-                $tasks[] = $this->task($name, $attribute?->newInstance(), $entry);
+            if (false !== $entry && ($configured || null !== $attribute)) {
+                try {
+                    $scheduled = $attribute?->newInstance();
+                } catch (Error $error) {
+                    throw new SchedulerException(sprintf('Scheduler task "%s": invalid attribute: %s', $name, $error->getMessage()), 0, $error);
+                }
+
+                $tasks[] = $this->task($name, $scheduled, $entry);
             }
         }
 
@@ -119,11 +127,10 @@ final readonly class SchedulerConfig
 
     private function task(string $name, ?Scheduled $attribute, mixed $entry): Task
     {
-        if (null !== $entry && ! is_array($entry)) {
+        if (! is_array($entry)) {
             throw new SchedulerException(sprintf('Scheduler task "%s": options must be an array or false.', $name));
         }
 
-        $entry ??= [];
         $unknown = array_diff_key($entry, array_flip(self::TASK_KEYS));
         if ([] !== $unknown) {
             throw new SchedulerException(sprintf('Scheduler task "%s": unknown keys: %s.', $name, implode(', ', array_keys($unknown))));
@@ -154,7 +161,8 @@ final readonly class SchedulerConfig
             throw new SchedulerException(sprintf('Scheduler task "%s": "every" must be an integer of at least 1 second.', $name));
         }
 
-        if (! is_array($arguments) || ! array_is_list($arguments) || [] !== array_filter($arguments, static fn (mixed $argument): bool => ! is_string($argument))) {
+        $isString = static fn (mixed $argument): bool => is_string($argument);
+        if (! is_array($arguments) || ! array_is_list($arguments) || $arguments !== array_filter($arguments, $isString)) {
             throw new SchedulerException(sprintf('Scheduler task "%s": "arguments" must be a list of strings.', $name));
         }
 

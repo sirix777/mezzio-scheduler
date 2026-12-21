@@ -22,6 +22,11 @@ use function usleep;
 final class TaskRunner
 {
     /**
+     * Set for every task to its name, so that a scheduler started by a task can tell.
+     */
+    public const string TASK_ENV = 'SIRIX_SCHEDULER_TASK';
+
+    /**
      * Holding the Process objects matters: a destroyed Process kills its running child.
      *
      * @var array<int, array{Task, Process, LockInterface, float}>
@@ -54,7 +59,9 @@ final class TaskRunner
                 return;
             }
 
-            $process = new Process([...$this->consoleCommand, $task->name, ...$task->arguments]);
+            $process = new Process([...$this->consoleCommand, $task->name, ...$task->arguments], null, [
+                self::TASK_ENV => $task->name,
+            ]);
             $process->setTimeout(null);
             $process->disableOutput();
             $process->start(function(string $type, string $data): void {

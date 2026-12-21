@@ -87,6 +87,44 @@ final class LaminasCliTest extends TestCase
         self::assertSame(0, $process->getExitCode());
     }
 
+    public function testItStopsWhenAContainerAliasSchedulesTheWorker(): void
+    {
+        // The config check cannot see through the alias; the nested worker itself has to refuse.
+        file_put_contents($this->project . '/config/container.php', <<<'PHP'
+            <?php
+
+            use Laminas\ServiceManager\ServiceManager;
+            use Sirix\Mezzio\Scheduler\Command\WorkCommand;
+            use Sirix\Mezzio\Scheduler\ConfigProvider;
+
+            $config = (new ConfigProvider())();
+            $config['dependencies']['aliases']['worker.service'] = WorkCommand::class;
+            $config['laminas-cli']['commands']['nested:work'] = 'worker.service';
+            $config['scheduler'] = ['state_dir' => __DIR__ . '/../state', 'tasks' => ['nested:work' => ['every' => 1]]];
+            $container = new ServiceManager($config['dependencies']);
+            $container->setService('config', $config);
+
+            return $container;
+            PHP);
+        $process = new Process([PHP_BINARY, $this->project . '/vendor/bin/laminas', 'schedule:work'], '/', null, null, 15);
+        $process->start();
+
+        try {
+            // The nested worker or its parent reports something as soon as the task has run.
+            for ($i = 0; $i < 100 && '' === $process->getOutput() . $process->getErrorOutput(); ++$i) {
+                usleep(100_000);
+            }
+
+            $process->signal(SIGTERM);
+            $process->wait();
+        } finally {
+            $process->stop(0);
+        }
+
+        self::assertSame(0, $process->getExitCode());
+        self::assertStringContainsString('"nested:work" cannot start the scheduler', $process->getOutput() . $process->getErrorOutput());
+    }
+
     private function runSchedule(): int
     {
         // From another directory than the project root, as a cron job would be.

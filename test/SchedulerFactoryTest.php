@@ -28,6 +28,7 @@ use function file_put_contents;
 use function glob;
 use function mkdir;
 use function posix_geteuid;
+use function putenv;
 use function str_contains;
 use function str_ends_with;
 use function unlink;
@@ -473,6 +474,19 @@ final class SchedulerFactoryTest extends TestCase
             self::fail('Expected an exception.');
         } catch (SchedulerException) {
             self::assertDirectoryDoesNotExist($this->dir);
+        }
+    }
+
+    public function testItRefusesToRunInsideAScheduledTask(): void
+    {
+        putenv('SIRIX_SCHEDULER_TASK=outer');
+
+        try {
+            $this->expectException(SchedulerException::class);
+            $this->expectExceptionMessage('"outer"');
+            $this->factory([])->create(new BufferedOutput());
+        } finally {
+            putenv('SIRIX_SCHEDULER_TASK');
         }
     }
 

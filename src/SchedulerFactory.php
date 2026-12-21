@@ -13,6 +13,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 
+use function getenv;
 use function is_dir;
 use function is_writable;
 use function mkdir;
@@ -38,6 +39,13 @@ final readonly class SchedulerFactory
      */
     public function create(OutputInterface $output): Scheduler
     {
+        // The config check misses a container alias or a command that starts the scheduler itself. A nested worker would
+        // wait for its parent's lock while the parent waits for it to exit.
+        $outerTask = getenv(TaskRunner::TASK_ENV);
+        if (false !== $outerTask) {
+            throw new SchedulerException(sprintf('Scheduled task "%s" cannot start the scheduler.', $outerTask));
+        }
+
         $tasks    = $this->config->tasks();
         $timezone = $this->config->timezone();
         $stateDir = $this->config->stateDir();

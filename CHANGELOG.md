@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Every task runs in its own process, never overlaps with itself, and runs once after downtime that missed several runs.
 - On `SIGTERM` or `SIGINT`, `schedule:work` starts nothing new; due tasks that are left run after the restart.
 - Invalid configuration fails all three commands before anything starts.
+- A scheduled task cannot start the scheduler itself, also not through a container alias.
 - Scheduler state under `scheduler.state_dir`, with a clear error when it cannot be saved.
 - Logging through `Psr\Log\LoggerInterface` or the console; arguments are never logged.
 - `ConfigProvider` with container factories.

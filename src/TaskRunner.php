@@ -76,10 +76,11 @@ final class TaskRunner
             return;
         }
 
+        // Before logging: if the logger throws, the child must survive.
+        $this->running[] = [$task, $process, $lock, $begin];
         $this->logger->info('Scheduled task {task} started', [
             'task' => $task->name,
         ]);
-        $this->running[] = [$task, $process, $lock, $begin];
     }
 
     public function poll(): bool
@@ -109,8 +110,24 @@ final class TaskRunner
 
     public function wait(): void
     {
-        while ($this->poll()) {
-            usleep(100_000);
+        $failure = null;
+
+        do {
+            try {
+                $running = $this->poll();
+            } catch (Throwable $exception) {
+                // Leaving now would kill the children that still run.
+                $failure ??= $exception;
+                $running = true;
+            }
+
+            if ($running) {
+                usleep(100_000);
+            }
+        } while ($running);
+
+        if ($failure instanceof Throwable) {
+            throw $failure;
         }
     }
 

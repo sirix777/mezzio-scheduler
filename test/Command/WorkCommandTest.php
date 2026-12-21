@@ -73,6 +73,16 @@ final class WorkCommandTest extends TestCase
         self::assertSame(1, $logger->count('Scheduled task {task} started'));
     }
 
+    public function testItExitsWithZeroWhenATaskFailed(): void
+    {
+        $logger  = new CountingLogger();
+        $command = new WorkCommand($this->factory($logger, 'term-parent-and-fail'), true);
+        $this->routeSignals($command);
+
+        self::assertSame(0, (new CommandTester($command))->execute([]));
+        self::assertSame(1, $logger->count('failed with exit code'));
+    }
+
     public function testItLetsTasksFinishWhenTheStateCannotBeSaved(): void
     {
         $logger = new CountingLogger();
@@ -109,6 +119,7 @@ final class WorkCommandTest extends TestCase
             $cache,
             $locks->createLock('schedule', null),
             new Clock(),
+            $logger,
         );
         $command = new WorkCommand($this->factory(null), true);
         $this->routeSignals($command);
@@ -163,7 +174,7 @@ final class WorkCommandTest extends TestCase
         pcntl_alarm(15);
     }
 
-    private function factory(?LoggerInterface $logger): SchedulerFactory
+    private function factory(?LoggerInterface $logger, string $mode = 'term-parent'): SchedulerFactory
     {
         return new SchedulerFactory(
             new SchedulerConfig([
@@ -172,7 +183,7 @@ final class WorkCommandTest extends TestCase
                     'tasks'     => [
                         'term-parent' => [
                             'every'     => 1,
-                            'arguments' => ['term-parent', $this->dir . '-marker'],
+                            'arguments' => [$mode, $this->dir . '-marker'],
                         ],
                     ],
                 ],

@@ -24,6 +24,14 @@ switch ($mode) {
 
         break;
 
+    case 'meet':
+        \touch($file);
+        for ($i = 0; $i < 100 && ! \file_exists($argv[4]); ++$i) {
+            \usleep(100_000);
+        }
+
+        exit(100 === $i ? 1 : 0);
+
     case 'args':
         \file_put_contents($file, \json_encode(\array_slice($argv, 4), JSON_THROW_ON_ERROR));
 
@@ -49,6 +57,11 @@ switch ($mode) {
         $sleep();
 
         break;
+
+    case 'term-parent-and-fail':
+        \posix_kill(\posix_getppid(), SIGTERM);
+
+        exit(3);
 
     case 'kill':
         \posix_kill(\posix_getpid(), SIGKILL);

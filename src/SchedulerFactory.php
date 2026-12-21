@@ -52,7 +52,8 @@ final readonly class SchedulerFactory
         }
 
         $locks  = new LockFactory(new FlockStore($stateDir));
-        $runner = new TaskRunner($this->consoleCommand, $locks, $this->logger ?? new ConsoleLogger($output), $output);
+        $logger = $this->logger ?? new ConsoleLogger($output);
+        $runner = new TaskRunner($this->consoleCommand, $locks, $logger, $output);
 
         return new Scheduler(
             $tasks,
@@ -62,6 +63,7 @@ final readonly class SchedulerFactory
             // No ttl: a ttl would expire while the worker lives, and the default of 300 s would make it drop its own lock.
             $locks->createLock('schedule', null),
             $this->clock,
+            $logger,
         );
     }
 }

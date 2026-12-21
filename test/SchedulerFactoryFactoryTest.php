@@ -15,6 +15,7 @@ use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
 use Sirix\Mezzio\Scheduler\SchedulerFactoryFactory;
 use Symfony\Component\Clock\Clock;
+use Symfony\Component\Clock\NativeClock;
 
 use function get_included_files;
 use function is_file;
@@ -31,6 +32,19 @@ final class SchedulerFactoryFactoryTest extends TestCase
             [PHP_BINARY, get_included_files()[0]],
             $this->property($factory, 'consoleCommand'),
         );
+    }
+
+    public function testItsClockIgnoresTheTimezoneOfPhp(): void
+    {
+        // Symfony's global clock keeps the time zone PHP had when it was first used.
+        $clock = Clock::get();
+        Clock::set(new NativeClock('Europe/Riga'));
+
+        try {
+            self::assertSame('UTC', $this->property($this->build(null), 'clock')->now()->getTimezone()->getName());
+        } finally {
+            Clock::set($clock);
+        }
     }
 
     public function testItUsesTheLoggerOfTheContainer(): void

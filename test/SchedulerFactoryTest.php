@@ -134,6 +134,24 @@ final class SchedulerFactoryTest extends TestCase
         self::assertSame(1, $this->call($factory));
     }
 
+    public function testItKeepsRunningWhenClocksGoBack(): void
+    {
+        // 03:00 summer time in Riga; the hour from 03:00 to 04:00 comes twice.
+        $this->clock->modify('2026-10-25 00:00:01');
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '*/10 * * * *',
+                'arguments' => ['ok'],
+            ],
+        ], 'Europe/Riga');
+        $this->call($factory);
+
+        foreach (['00:10:01', '00:20:01', '01:00:01', '01:10:01'] as $time) {
+            $this->clock->modify($time);
+            self::assertSame(1, $this->call($factory), $time);
+        }
+    }
+
     public function testItStartsARunOnceWithTwoSchedulers(): void
     {
         $factory = $this->factory([
@@ -193,6 +211,74 @@ final class SchedulerFactoryTest extends TestCase
         $first->wait();
 
         self::assertSame(2, $this->started());
+    }
+
+    public function testItDoesNotRepeatARunWhenATaskIsAddedBeforeIt(): void
+    {
+        $task = [
+            'cron'      => '0 3 * * *',
+            'arguments' => ['ok'],
+        ];
+        $this->clock->modify('02:59:01');
+        $this->call($this->factory([
+            't' => $task,
+        ]));
+        $this->clock->modify('03:00:01');
+        self::assertSame(1, $this->call($this->factory([
+            't' => $task,
+        ])));
+
+        $this->clock->modify('03:05:01');
+        self::assertSame(0, $this->call($this->factory([
+            'new' => [
+                'cron'      => '0 5 * * *',
+                'arguments' => ['ok'],
+            ],
+            't'   => $task,
+        ])));
+    }
+
+    public function testItWarnsOnceWhileAnotherSchedulerHoldsTheLock(): void
+    {
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ]);
+        $first  = $factory->create(new BufferedOutput());
+        $second = $factory->create(new BufferedOutput());
+        $first->startDue();
+        $first->startDue();
+        self::assertSame(0, $this->warnings());
+
+        $this->clock->modify('10:01:01');
+        $second->startDue();
+        $second->startDue();
+        $second->startDue();
+        self::assertSame(1, $this->warnings());
+        self::assertSame(0, $this->started());
+
+        $first->release();
+        $second->startDue();
+        $second->wait();
+        self::assertSame(1, $this->started());
+        self::assertSame(1, $this->warnings());
+    }
+
+    public function testItDoesNotHoldTheLockWithoutTasks(): void
+    {
+        $idle = $this->factory([])->create(new BufferedOutput());
+        $idle->startDue();
+        $idle->startDue();
+
+        $this->clock->modify('10:01:01');
+        self::assertSame(1, $this->call($this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ])));
     }
 
     public function testItKeepsRunningInOneInstance(): void
@@ -357,6 +443,7 @@ final class SchedulerFactoryTest extends TestCase
             /** @param list<array{string, string}> $logs */
             public function __construct(private array &$logs, private ?Closure &$onStarted) {}
 
+            /** @param array<string, mixed> $context */
             public function log($level, string|Stringable $message, array $context = []): void
             {
                 $this->logs[] = [(string) $level, (string) $message];
@@ -411,6 +498,11 @@ final class SchedulerFactoryTest extends TestCase
         foreach ([$this->dir . '/scheduler', ...glob($this->dir . '/scheduler/*', GLOB_ONLYDIR) ?: []] as $directory) {
             chmod($directory, $mode);
         }
+    }
+
+    private function warnings(): int
+    {
+        return count(array_filter($this->logs, static fn (array $log): bool => 'warning' === $log[0]));
     }
 
     private function skipped(): int

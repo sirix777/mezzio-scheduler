@@ -40,7 +40,7 @@ jobs:
             - name: Install Composer-bin tool dependencies
               run: |
                   for tool in tools/*; do
-                    composer install --working-dir="$tool" --prefer-dist --no-interaction --no-progress
+                    composer update --working-dir="$tool" --prefer-dist --no-interaction --no-progress
                   done
 
             - name: Audit dependencies

@@ -8,11 +8,8 @@ use const GLOB_ONLYDIR;
 use const PHP_BINARY;
 
 use Closure;
-use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\Scheduler;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
@@ -28,19 +25,16 @@ use function chmod;
 use function count;
 use function file_put_contents;
 use function glob;
-use function is_dir;
-use function is_file;
 use function mkdir;
 use function posix_geteuid;
-use function rmdir;
 use function str_contains;
 use function str_ends_with;
-use function sys_get_temp_dir;
-use function uniqid;
 use function unlink;
 
 final class SchedulerFactoryTest extends TestCase
 {
+    use TemporaryDirectory;
+
     private string $dir;
 
     /** @var list<array{string, string}> */
@@ -52,26 +46,14 @@ final class SchedulerFactoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->dir   = sys_get_temp_dir() . '/scheduler-state-' . uniqid('', true);
+        $this->dir   = $this->temporaryPath('scheduler-state');
         $this->clock = new MockClock('2026-12-21 10:00:01', 'UTC');
     }
 
     protected function tearDown(): void
     {
         @unlink($this->dir . '-marker');
-        if (is_dir($this->dir)) {
-            $items = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($this->dir, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST,
-            );
-            foreach ($items as $item) {
-                $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-            }
-
-            rmdir($this->dir);
-        } elseif (is_file($this->dir)) {
-            unlink($this->dir);
-        }
+        $this->removeTree($this->dir);
     }
 
     public function testItRunsNothingOnTheFirstCall(): void

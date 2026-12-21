@@ -8,7 +8,7 @@ use ShipMonk\ComposerDependencyAnalyser\Config\ErrorType;
 $configuration = (new Configuration())
     // Symfony Scheduler parses cron expressions through it.
     ->ignoreErrorsOnPackage('dragonmantank/cron-expression', [ErrorType::UNUSED_DEPENDENCY])
-    // Declared up front; the ignore goes when the package comes into use.
+    // Required for its binary, which runs the commands; no class of it is used in src.
     ->ignoreErrorsOnPackage('laminas/laminas-cli', [ErrorType::UNUSED_DEPENDENCY]);
 
 return $configuration;

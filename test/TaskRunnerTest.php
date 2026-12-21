@@ -152,14 +152,13 @@ final class TaskRunnerTest extends TestCase
     public function testItRunsTasksInParallel(): void
     {
         $runner = $this->runner();
-        $begin  = microtime(true);
-        $runner->start($this->task('sleep', [$this->dir . '/a'], 'a'));
-        $runner->start($this->task('sleep', [$this->dir . '/b'], 'b'));
+        // Each one fails unless it sees the other running.
+        $runner->start($this->task('meet', [$this->dir . '/a', $this->dir . '/b'], 'a'));
+        $runner->start($this->task('meet', [$this->dir . '/b', $this->dir . '/a'], 'b'));
         $runner->wait();
 
-        self::assertLessThan(1.8, microtime(true) - $begin);
-        self::assertFileExists($this->dir . '/a');
-        self::assertFileExists($this->dir . '/b');
+        self::assertCount(2, $this->messages('info', 'finished'));
+        self::assertFalse($runner->hasFailures());
     }
 
     public function testItSkipsATaskThatIsStillRunning(): void
@@ -281,6 +280,7 @@ final class TaskRunnerTest extends TestCase
             /** @param list<array{string, string, array<string, mixed>}> $logs */
             public function __construct(private array &$logs) {}
 
+            /** @param array<string, mixed> $context */
             public function log($level, string|Stringable $message, array $context = []): void
             {
                 $this->logs[] = [(string) $level, (string) $message, $context];

@@ -14,6 +14,7 @@ final class CountingLogger extends AbstractLogger
     /** @var list<string> */
     private array $messages = [];
 
+    /** @param array<string, mixed> $context */
     public function log(mixed $level, string|Stringable $message, array $context = []): void
     {
         $this->messages[] = (string) $message;

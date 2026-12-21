@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Sirix\Mezzio\Scheduler;
+
+use Psr\Log\LoggerInterface;
+use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Console\Logger\ConsoleLogger;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
+
+use function is_dir;
+use function is_writable;
+use function mkdir;
+use function sprintf;
+
+final readonly class SchedulerFactory
+{
+    /**
+     * @param non-empty-list<string> $consoleCommand
+     */
+    public function __construct(
+        private SchedulerConfig $config,
+        private ?LoggerInterface $logger,
+        private ClockInterface $clock,
+        private array $consoleCommand,
+    ) {}
+
+    /**
+     * @throws SchedulerException
+     */
+    public function create(OutputInterface $output): Scheduler
+    {
+        $tasks    = $this->config->tasks();
+        $timezone = $this->config->timezone();
+        $stateDir = $this->config->stateDir();
+
+        // mkdir() warns on failure and loses a race with another process; the checks below are the real signal.
+        if (! is_dir($stateDir) && ! @mkdir($stateDir, 0o777, true) && ! is_dir($stateDir)) {
+            throw new SchedulerException(sprintf('Scheduler state directory "%s" cannot be created.', $stateDir));
+        }
+
+        if (! is_writable($stateDir)) {
+            throw new SchedulerException(sprintf('Scheduler state directory "%s" is not writable.', $stateDir));
+        }
+
+        $locks  = new LockFactory(new FlockStore($stateDir));
+        $runner = new TaskRunner($this->consoleCommand, $locks, $this->logger ?? new ConsoleLogger($output), $output);
+
+        return new Scheduler(
+            $tasks,
+            $timezone,
+            $runner,
+            new FilesystemAdapter('scheduler', 0, $stateDir),
+            // No ttl: a ttl would expire while the worker lives, and the default of 300 s would make it drop its own lock.
+            $locks->createLock('schedule', null),
+            $this->clock,
+        );
+    }
+}

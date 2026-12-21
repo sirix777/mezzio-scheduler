@@ -60,9 +60,15 @@ final class TaskRunner
                     : $this->output;
                 $target->write($data, false, OutputInterface::OUTPUT_RAW);
             });
-        } catch (Throwable) {
+        } catch (Throwable $e) {
             $lock->release();
-            $this->fail($task, null, $begin);
+            $this->failed = true;
+            // Only the class: the message of a start failure can hold the command line with its arguments.
+            $this->logger->error('Scheduled task {task} could not start, failed with {error} after {duration}s', [
+                'task'     => $task->name,
+                'error'    => $e::class,
+                'duration' => self::duration($begin),
+            ]);
 
             return;
         }

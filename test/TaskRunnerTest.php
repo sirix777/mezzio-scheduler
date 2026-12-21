@@ -17,6 +17,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\ConsoleSectionOutput;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\PersistingStoreInterface;
@@ -85,9 +86,9 @@ final class TaskRunnerTest extends TestCase
         $runner->wait();
 
         $failed = $this->context('error', 'failed');
-        self::assertSame('t', ($failed ?? [])['task'] ?? null);
-        self::assertSame(3, ($failed ?? [])['exit_code'] ?? null);
-        self::assertIsFloat(($failed ?? [])['duration'] ?? null);
+        self::assertSame('t', $failed['task'] ?? null);
+        self::assertSame(3, $failed['exit_code'] ?? null);
+        self::assertIsFloat($failed['duration'] ?? null);
         self::assertFileExists($this->dir . '/slept');
         self::assertTrue($runner->hasFailures());
     }
@@ -120,7 +121,7 @@ final class TaskRunnerTest extends TestCase
         $store = new class implements PersistingStoreInterface {
             public function save(Key $key): void
             {
-                throw new Exception('store down');
+                throw new Exception('store down s3cret');
             }
 
             public function delete(Key $key): void {}
@@ -133,9 +134,16 @@ final class TaskRunnerTest extends TestCase
             public function putOffExpiration(Key $key, float $ttl): void {}
         };
         $runner = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], new LockFactory($store), $this->logger(), $this->output);
-        $runner->start($this->task('ok'));
+        $runner->start($this->task('ok', ['s3cret']));
 
-        self::assertNotNull($this->context('error', 'failed'));
+        $failed = $this->context('error', 'failed');
+        self::assertSame('t', $failed['task'] ?? null);
+        self::assertSame(LockAcquiringException::class, $failed['error'] ?? null);
+        self::assertIsFloat($failed['duration'] ?? null);
+        self::assertArrayNotHasKey('exit_code', $failed);
+        self::assertStringContainsString('could not start', $this->logs[0][1]);
+        self::assertStringNotContainsString('exit code', $this->logs[0][1]);
+        self::assertStringNotContainsString('s3cret', json_encode($this->logs, JSON_THROW_ON_ERROR));
         self::assertNull($this->context('info', 'started'));
         self::assertFalse($runner->poll());
         self::assertTrue($runner->hasFailures());

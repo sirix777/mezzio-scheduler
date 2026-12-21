@@ -26,7 +26,7 @@ final class SchedulerFactoryFactory
         return new SchedulerFactory(
             $resolver->getAs(SchedulerConfig::class, SchedulerConfig::class),
             $resolver->optionalAs(LoggerInterface::class, LoggerInterface::class),
-            // The checkpoint starts from this clock, and Symfony 7.4.0 misreads it in the hour that clocks repeat.
+            // The checkpoint starts from this clock, and Symfony 7.4.21 misreads it in the hour that clocks repeat.
             new Clock(timezone: new DateTimeZone('UTC')),
             // The running script as PHP resolved it: absolute, and valid after laminas-cli changes the directory,
             // unlike a relative $_SERVER['argv'][0].

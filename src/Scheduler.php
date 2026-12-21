@@ -81,7 +81,7 @@ final class Scheduler
             if ($started) {
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a
                 // finished run through again, so mark every position as done.
-                // In UTC, because Symfony 7.4.0 reads a time in the hour that clocks repeat back one hour off.
+                // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
                 $this->checkpoint->save($this->checkpoint->time()->setTimezone(new DateTimeZone('UTC')), PHP_INT_MAX);
             }
         } catch (LockExceptionInterface|SchedulerExceptionInterface $exception) {

@@ -99,6 +99,34 @@ final class SchedulerFactoryTest extends TestCase
         self::assertSame(1, $this->call($factory));
     }
 
+    public function testItDoesNotReplayMissedRunsInTheNextCalls(): void
+    {
+        $this->clock->modify('00:30:01');
+        $factory = $this->factory([
+            'hourly'   => [
+                'cron'      => '0 * * * *',
+                'arguments' => ['ok'],
+            ],
+            'quarter'  => [
+                'cron'      => '15 * * * *',
+                'arguments' => ['ok'],
+            ],
+            'interval' => [
+                'every'     => 1800,
+                'arguments' => ['ok'],
+            ],
+        ]);
+        $this->call($factory);
+
+        $started = [];
+        foreach (['05:20:01', '05:21:01', '05:22:01', '05:23:01', '05:24:01'] as $time) {
+            $this->clock->modify($time);
+            $started[] = $this->call($factory);
+        }
+
+        self::assertSame([3, 0, 0, 0, 0], $started);
+    }
+
     public function testItRunsIntervals(): void
     {
         $factory = $this->factory([

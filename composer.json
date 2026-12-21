@@ -28,7 +28,7 @@
         "symfony/console": "^7.4 || ^8.0",
         "symfony/lock": "^7.4 || ^8.0",
         "symfony/process": "^7.4 || ^8.0",
-        "symfony/scheduler": "^7.4 || ^8.0"
+        "symfony/scheduler": "^7.4.21 || ^8.1.12"
     },
     "require-dev": {
         "ext-pcntl": "*",

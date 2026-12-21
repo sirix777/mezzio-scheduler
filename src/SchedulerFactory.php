@@ -55,7 +55,7 @@ final readonly class SchedulerFactory
             $tasks,
             $timezone,
             $runner,
-            new FilesystemAdapter('scheduler', 0, $stateDir),
+            new StateCache(new FilesystemAdapter('scheduler', 0, $stateDir), $stateDir),
             // No ttl: a ttl would expire while the worker lives, and the default of 300 s would make it drop its own lock.
             $locks->createLock('schedule', null),
             $this->clock,

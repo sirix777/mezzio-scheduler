@@ -210,6 +210,15 @@ final class SchedulerConfigTest extends TestCase
                 ],
             ], 'p'];
 
+        yield 'impossible date' => [
+            $plain, [
+                'tasks' => [
+                    'p' => [
+                        'cron' => '0 0 30 2 *',
+                    ],
+                ],
+            ], 'p'];
+
         yield 'hashed cron' => [
             $plain, [
                 'tasks' => [

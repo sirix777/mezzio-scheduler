@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Sirix\Mezzio\Scheduler;
 
 use DateTimeZone;
+use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockExceptionInterface;
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Scheduler\Exception\ExceptionInterface as SchedulerExceptionInterface;
 use Symfony\Component\Scheduler\Generator\MessageGenerator;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
@@ -40,11 +43,15 @@ final readonly class Scheduler
 
     public function startDue(): void
     {
-        foreach ($this->generator->getMessages() as $task) {
-            // The generator is typed as yielding objects; only tasks go in.
-            if ($task instanceof Task) {
-                $this->runner->start($task);
+        try {
+            foreach ($this->generator->getMessages() as $task) {
+                // The generator is typed as yielding objects; only tasks go in.
+                if ($task instanceof Task) {
+                    $this->runner->start($task);
+                }
             }
+        } catch (LockExceptionInterface|SchedulerExceptionInterface $exception) {
+            throw new SchedulerException($exception->getMessage(), 0, $exception);
         }
     }
 

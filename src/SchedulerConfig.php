@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Sirix\Mezzio\Scheduler;
 
 use DateInvalidTimeZoneException;
+use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionClass;
+use RuntimeException;
 use Sirix\Mezzio\Scheduler\Attribute\Scheduled;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
@@ -163,8 +165,9 @@ final readonly class SchedulerConfig
         }
 
         try {
-            CronExpressionTrigger::fromSpec($cron);
-        } catch (InvalidArgumentException|LogicException $exception) {
+            // An impossible date such as 30 February only fails when the next run is computed.
+            CronExpressionTrigger::fromSpec($cron)->getNextRunDate(new DateTimeImmutable());
+        } catch (InvalidArgumentException|LogicException|RuntimeException $exception) {
             throw new SchedulerException(sprintf('Scheduler task "%s": invalid cron expression "%s".', $name, $cron), 0, $exception);
         }
     }

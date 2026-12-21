@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace SirixTest\Mezzio\Scheduler;
 
+use const GLOB_ONLYDIR;
 use const PHP_BINARY;
 
+use Closure;
 use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -22,12 +24,16 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use function array_combine;
 use function array_filter;
 use function array_keys;
+use function chmod;
 use function count;
 use function file_put_contents;
+use function glob;
 use function is_dir;
 use function is_file;
 use function mkdir;
+use function posix_geteuid;
 use function rmdir;
+use function str_contains;
 use function str_ends_with;
 use function sys_get_temp_dir;
 use function uniqid;
@@ -41,6 +47,8 @@ final class SchedulerFactoryTest extends TestCase
     private array $logs = [];
 
     private MockClock $clock;
+
+    private ?Closure $onStarted = null;
 
     protected function setUp(): void
     {
@@ -157,15 +165,21 @@ final class SchedulerFactoryTest extends TestCase
 
         $first  = $factory->create(new BufferedOutput());
         $second = $factory->create(new BufferedOutput());
+        // The second scheduler works while the first is between starting the task and saving its checkpoint.
+        $this->onStarted = static fn () => $second->startDue();
         $first->startDue();
-        $second->startDue();
-        $first->release();
-        $second->startDue();
-        $second->release();
+        $this->onStarted = null;
         $first->wait();
         $second->wait();
 
         self::assertSame(1, $this->started());
+        self::assertSame(0, $this->skipped());
+
+        $first->release();
+        $second->startDue();
+        $second->wait();
+        self::assertSame(1, $this->started());
+        self::assertSame(0, $this->skipped());
     }
 
     public function testItDoesNotBlockTheNextCallWhileATaskRuns(): void
@@ -233,12 +247,74 @@ final class SchedulerFactoryTest extends TestCase
 
     public function testItFailsWhenTheStateDirectoryIsNotWritable(): void
     {
+        $this->skipAsRoot();
         mkdir($this->dir, 0o555);
         $factory = $this->factory([]);
 
         $this->expectException(SchedulerException::class);
         $this->expectExceptionMessage($this->dir);
         $factory->create(new BufferedOutput());
+    }
+
+    public function testItFailsWhenTheStateCannotBeSaved(): void
+    {
+        $this->skipAsRoot();
+        mkdir($this->dir);
+        mkdir($this->dir . '/scheduler', 0o555);
+        $factory   = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ]);
+        $scheduler = $factory->create(new BufferedOutput());
+
+        try {
+            $scheduler->startDue();
+            self::fail('Expected an exception.');
+        } catch (SchedulerException $exception) {
+            self::assertStringContainsString($this->dir, $exception->getMessage());
+        } finally {
+            chmod($this->dir . '/scheduler', 0o755);
+        }
+
+        self::assertSame(0, $this->started());
+    }
+
+    public function testItFailsWhenTheStateBecomesUnwritable(): void
+    {
+        $this->skipAsRoot();
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ]);
+        $this->call($factory);
+        $this->clock->modify('10:01:01');
+        $this->chmodTree(0o555);
+
+        try {
+            $this->expectException(SchedulerException::class);
+            $this->call($factory);
+        } finally {
+            $this->chmodTree(0o755);
+        }
+    }
+
+    public function testItFailsWhenTheCheckpointLockCannotBeOpened(): void
+    {
+        $this->skipAsRoot();
+        $factory   = $this->factory([]);
+        $scheduler = $factory->create(new BufferedOutput());
+        chmod($this->dir, 0o555);
+
+        try {
+            $this->expectException(SchedulerException::class);
+            $scheduler->startDue();
+        } finally {
+            chmod($this->dir, 0o755);
+        }
     }
 
     public function testItValidatesTheConfigBeforeTouchingTheDisk(): void
@@ -293,13 +369,16 @@ final class SchedulerFactoryTest extends TestCase
      */
     private function factory(array $tasks, string $timezone = 'UTC'): SchedulerFactory
     {
-        $logger = new class($this->logs) extends AbstractLogger {
+        $logger = new class($this->logs, $this->onStarted) extends AbstractLogger {
             /** @param list<array{string, string}> $logs */
-            public function __construct(private array &$logs) {}
+            public function __construct(private array &$logs, private ?Closure &$onStarted) {}
 
             public function log($level, string|Stringable $message, array $context = []): void
             {
                 $this->logs[] = [(string) $level, (string) $message];
+                if ($this->onStarted instanceof Closure && str_ends_with((string) $message, ' started')) {
+                    ($this->onStarted)();
+                }
             }
         };
 
@@ -334,6 +413,25 @@ final class SchedulerFactoryTest extends TestCase
         $scheduler->wait();
 
         return $this->started() - $before;
+    }
+
+    private function skipAsRoot(): void
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('Root ignores file modes.');
+        }
+    }
+
+    private function chmodTree(int $mode): void
+    {
+        foreach ([$this->dir . '/scheduler', ...glob($this->dir . '/scheduler/*', GLOB_ONLYDIR) ?: []] as $directory) {
+            chmod($directory, $mode);
+        }
+    }
+
+    private function skipped(): int
+    {
+        return count(array_filter($this->logs, static fn (array $log): bool => str_contains($log[1], ' skipped')));
     }
 
     private function started(): int

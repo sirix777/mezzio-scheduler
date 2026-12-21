@@ -17,6 +17,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 use function usleep;
 
+/**
+ * @internal
+ */
 #[AsCommand(name: 'schedule:work', description: 'Start the scheduled tasks when they are due, until stopped by SIGTERM or SIGINT')]
 final class WorkCommand extends Command implements SignalableCommandInterface
 {

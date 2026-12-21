@@ -8,6 +8,9 @@ use Psr\Container\ContainerInterface;
 use Sirix\ContainerResolver\ContainerResolver;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
 
+/**
+ * @internal
+ */
 final class RunCommandFactory
 {
     public function __invoke(ContainerInterface $container): RunCommand

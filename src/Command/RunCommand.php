@@ -10,6 +10,9 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
+/**
+ * @internal
+ */
 #[AsCommand(name: 'schedule:run', description: 'Start the scheduled tasks that are due and wait for them to finish')]
 final class RunCommand extends Command
 {

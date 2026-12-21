@@ -10,6 +10,9 @@ use Sirix\Mezzio\Scheduler\SchedulerFactory;
 
 use function extension_loaded;
 
+/**
+ * @internal
+ */
 final class WorkCommandFactory
 {
     public function __invoke(ContainerInterface $container): WorkCommand

@@ -15,6 +15,9 @@ use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 use Symfony\Contracts\Cache\CacheInterface;
 
+/**
+ * @internal
+ */
 final readonly class Scheduler
 {
     private MessageGenerator $generator;

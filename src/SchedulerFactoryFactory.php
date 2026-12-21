@@ -13,6 +13,9 @@ use Symfony\Component\Clock\Clock;
 
 use function get_included_files;
 
+/**
+ * @internal
+ */
 final class SchedulerFactoryFactory
 {
     public function __invoke(ContainerInterface $container): SchedulerFactory

@@ -9,6 +9,9 @@ use Sirix\ContainerResolver\ContainerResolver;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Symfony\Component\Clock\Clock;
 
+/**
+ * @internal
+ */
 final class ListCommandFactory
 {
     public function __invoke(ContainerInterface $container): ListCommand

@@ -13,6 +13,8 @@ use function sprintf;
 /**
  * symfony/scheduler before 8.2 ignores a failed write of its checkpoint, so every call would be a first call and
  * nothing would ever run. This writes the state back when it reads it and fails loudly instead.
+ *
+ * @internal
  */
 final readonly class StateCache implements CacheInterface
 {

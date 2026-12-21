@@ -29,6 +29,9 @@ use function is_int;
 use function is_string;
 use function sprintf;
 
+/**
+ * @internal
+ */
 final readonly class SchedulerConfig
 {
     private const array SCHEDULER_KEYS = ['state_dir', 'timezone', 'tasks'];

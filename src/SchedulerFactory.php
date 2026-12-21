@@ -18,6 +18,9 @@ use function is_writable;
 use function mkdir;
 use function sprintf;
 
+/**
+ * @internal
+ */
 final readonly class SchedulerFactory
 {
     /**

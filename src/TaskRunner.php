@@ -16,6 +16,9 @@ use function microtime;
 use function round;
 use function usleep;
 
+/**
+ * @internal
+ */
 final class TaskRunner
 {
     /**

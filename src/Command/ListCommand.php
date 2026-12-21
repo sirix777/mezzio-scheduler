@@ -18,6 +18,9 @@ use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
 use function implode;
 use function sprintf;
 
+/**
+ * @internal
+ */
 #[AsCommand(name: 'schedule:list', description: 'List the scheduled tasks and when the cron ones run next')]
 final class ListCommand extends Command
 {

@@ -50,6 +50,7 @@ final class SchedulerFactoryTest extends TestCase
 
     protected function tearDown(): void
     {
+        @unlink($this->dir . '-marker');
         if (is_dir($this->dir)) {
             $items = new RecursiveIteratorIterator(
                 new RecursiveDirectoryIterator($this->dir, FilesystemIterator::SKIP_DOTS),
@@ -196,7 +197,6 @@ final class SchedulerFactoryTest extends TestCase
         $first->wait();
 
         self::assertSame(2, $this->started());
-        unlink($marker);
     }
 
     public function testItKeepsRunningInOneInstance(): void

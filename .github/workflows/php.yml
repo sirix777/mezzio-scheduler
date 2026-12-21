@@ -1,0 +1,69 @@
+name: PHP
+
+on:
+    push:
+        branches: ["main"]
+        tags: ["v*"]
+    pull_request:
+        branches: ["main"]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+env:
+    FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+    qa:
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                php-version: ["8.3", "8.4", "8.5", "8.6"]
+                dependencies: ["highest", "lowest"]
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Setup PHP
+              uses: shivammathur/setup-php@v2
+              with:
+                  php-version: ${{ matrix.php-version }}
+                  coverage: ${{ matrix.php-version == '8.5' && matrix.dependencies == 'highest' && 'xdebug' || 'none' }}
+
+            - name: Validate composer.json
+              run: composer validate --strict --no-check-lock
+
+            - name: Resolve dependencies
+              run: composer update --prefer-dist --no-interaction --no-progress ${{ matrix.dependencies == 'lowest' && '--prefer-lowest --prefer-stable' || '' }}
+
+            - name: Install Composer-bin tool dependencies
+              run: |
+                  for tool in tools/*; do
+                    composer install --working-dir="$tool" --prefer-dist --no-interaction --no-progress
+                  done
+
+            - name: Audit dependencies
+              run: composer audit
+
+            - name: Run full QA
+              run: composer check
+
+            - name: Enforce source coverage
+              if: matrix.php-version == '8.5' && matrix.dependencies == 'highest'
+              run: composer test-coverage
+
+            - name: Verify archive can be built
+              run: composer archive --format=tar --dir=build
+
+            - name: Verify archive contents
+              run: |
+                  archive="$(find build -maxdepth 1 -name '*.tar' -print -quit)"
+                  test -n "$archive"
+                  if tar -tf "$archive" | grep -E '/(vendor|build|test|tools)/|/(composer\.lock|\.gitignore)$'; then
+                    echo 'The release archive contains excluded development files.' >&2
+                    exit 1
+                  fi
+
+            - name: Check whitespace errors
+              run: git diff --check

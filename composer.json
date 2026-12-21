@@ -1,0 +1,104 @@
+{
+    "name": "sirix/mezzio-scheduler",
+    "description": "Scheduler for Mezzio: runs laminas-cli console commands on a schedule declared by an attribute or config",
+    "license": "MIT",
+    "keywords": [
+        "mezzio",
+        "scheduler",
+        "cron",
+        "laminas-cli",
+        "attribute"
+    ],
+    "authors": [
+        {
+            "name": "Sirix",
+            "homepage": "https://github.com/sirix777"
+        }
+    ],
+    "require": {
+        "php": "~8.3.0 || ~8.4.0 || ~8.5.0 || ~8.6.0",
+        "dragonmantank/cron-expression": "^3.6",
+        "laminas/laminas-cli": "^1.16",
+        "psr/container": "^2.0",
+        "psr/log": "^3.0",
+        "sirix/container-resolver": "^1.1",
+        "symfony/cache": "^7.4 || ^8.0",
+        "symfony/clock": "^7.4 || ^8.0",
+        "symfony/console": "^7.4 || ^8.0",
+        "symfony/lock": "^7.4 || ^8.0",
+        "symfony/process": "^7.4 || ^8.0",
+        "symfony/scheduler": "^7.4 || ^8.0"
+    },
+    "require-dev": {
+        "ext-pcntl": "*",
+        "ext-posix": "*",
+        "bamarni/composer-bin-plugin": "^1.8",
+        "laminas/laminas-servicemanager": "^4.6",
+        "phpunit/phpunit": "^12.5"
+    },
+    "suggest": {
+        "ext-pcntl": "Lets schedule:work stop gracefully on signals"
+    },
+    "autoload": {
+        "psr-4": {
+            "Sirix\\Mezzio\\Scheduler\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "SirixTest\\Mezzio\\Scheduler\\": "test/"
+        }
+    },
+    "archive": {
+        "exclude": [
+            "/.github/",
+            "/.php-cs-fixer.cache",
+            "/.phpunit.cache/",
+            "/build/",
+            "/composer.lock",
+            "/vendor/"
+        ]
+    },
+    "config": {
+        "allow-plugins": {
+            "bamarni/composer-bin-plugin": true
+        },
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true
+    },
+    "extra": {
+        "bamarni-bin": {
+            "bin-links": false,
+            "forward-command": true,
+            "target-directory": "tools"
+        },
+        "laminas": {
+            "config-provider": "Sirix\\Mezzio\\Scheduler\\ConfigProvider"
+        }
+    },
+    "scripts": {
+        "analyse-deps": "tools/composer-dependency-analyser/vendor/bin/composer-dependency-analyser --config composer-dependency-analyser.php",
+        "check": [
+            "@analyse-deps",
+            "@cs-check",
+            "@rector",
+            "@phpstan",
+            "@test",
+            "@normalize"
+        ],
+        "coverage-check": "php -r '$coverage = simplexml_load_file(\"build/coverage/clover.xml\"); if (false === $coverage) { fwrite(STDERR, \"Coverage report is unreadable.\\n\"); exit(1); } $metrics = $coverage->project->metrics; $statements = (int) $metrics[\"statements\"]; $covered = (int) $metrics[\"coveredstatements\"]; if (0 === $statements || $covered !== $statements) { fwrite(STDERR, sprintf(\"Source line coverage must be 100%%; got %d/%d statements.\\n\", $covered, $statements)); exit(1); }'",
+        "cs-check": "php tools/php-cs-fixer/vendor/bin/php-cs-fixer fix --dry-run -vvv --diff",
+        "cs-fix": "php tools/php-cs-fixer/vendor/bin/php-cs-fixer fix -vvv",
+        "normalize": "@composer bin composer-normalize normalize --diff ../../composer.json",
+        "phpstan": "php tools/phpstan/vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=2G",
+        "rector": "php tools/rector/vendor/bin/rector process --dry-run --memory-limit=2G",
+        "rector-fix": "php tools/rector/vendor/bin/rector process --memory-limit=2G",
+        "test": "php vendor/bin/phpunit --colors=always --testdox",
+        "test-coverage": [
+            "php -r \"is_dir('build/coverage') || mkdir('build/coverage', 0777, true);\"",
+            "php -d xdebug.mode=coverage vendor/bin/phpunit --colors=always --testdox --coverage-clover build/coverage/clover.xml",
+            "@coverage-check"
+        ]
+    }
+}

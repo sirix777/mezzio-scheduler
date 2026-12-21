@@ -65,7 +65,7 @@ A `tasks` entry is keyed by command name and merged over the attribute field by 
 
 Invalid configuration, such as an unknown command, both or neither of `cron` and `every`, a bad expression or time zone, an unknown key, a wrong type or `null`, or scheduling `schedule:run` or `schedule:work` itself, makes the three commands fail with a message naming the task, before anything is started. `vendor/bin/laminas list` keeps working.
 
-A task cannot start the scheduler in any other way either, such as through a container alias: `schedule:run` and `schedule:work` fail when `SIRIX_SCHEDULER_TASK` is set, and every task gets that variable with its own name. `schedule:list` does not detect such a task.
+Every task gets the environment variable `SIRIX_SCHEDULER_TASK` with its own name, and `schedule:run` and `schedule:work` fail when it is set. This also stops a task that reaches the scheduler through a container alias or another command, which `schedule:list` does not detect. The variable is inherited by everything a task starts, including processes that outlive it: a daemon started by a task cannot run the scheduler unless the variable is removed from its environment.
 
 The configuration is read once at start. Restart the worker after a deploy.
 

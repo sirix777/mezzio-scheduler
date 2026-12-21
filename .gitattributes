@@ -1,0 +1,14 @@
+/.phpunit.cache/ export-ignore
+/test/ export-ignore
+/tools/ export-ignore
+/phpunit.xml.dist export-ignore
+/phpstan.neon export-ignore
+/rector.php export-ignore
+/.php-cs-fixer.dist.php export-ignore
+/.gitattributes export-ignore
+/.github/ export-ignore
+/composer-dependency-analyser.php export-ignore
+/build/ export-ignore
+/composer.lock export-ignore
+/vendor/ export-ignore
+/.gitignore export-ignore

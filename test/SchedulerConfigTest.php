@@ -6,8 +6,11 @@ namespace SirixTest\Mezzio\Scheduler;
 
 use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Sirix\Mezzio\Scheduler\Attribute\Scheduled;
+use Sirix\Mezzio\Scheduler\Command\RunCommand;
+use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\Task;
@@ -312,6 +315,28 @@ final class SchedulerConfigTest extends TestCase
                 ],
             ], 'p'];
 
+        foreach ([RunCommand::class, WorkCommand::class] as $command) {
+            yield 'own command ' . $command => [[
+                'alias' => $command,
+            ], [
+                'tasks' => [
+                    'alias' => [
+                        'every' => 60,
+                    ],
+                ],
+            ], 'alias'];
+        }
+
+        yield 'arguments null' => [
+            $plain, [
+                'tasks' => [
+                    'p' => [
+                        'every'     => 60,
+                        'arguments' => null,
+                    ],
+                ],
+            ], 'p'];
+
         yield 'attribute with both fields' => [[
             'b' => BothFieldsCommand::class,
         ], [], 'b'];
@@ -388,6 +413,18 @@ final class SchedulerConfigTest extends TestCase
             'tasks' => 'x',
         ], 'tasks'];
 
+        yield 'tasks null' => [[
+            'tasks' => null,
+        ], 'tasks'];
+
+        yield 'state dir null' => [[
+            'state_dir' => null,
+        ], 'stateDir'];
+
+        yield 'time zone null' => [[
+            'timezone' => null,
+        ], 'timezone'];
+
         yield 'unknown key' => [[
             'task' => [],
         ], 'tasks'];
@@ -397,12 +434,14 @@ final class SchedulerConfigTest extends TestCase
         ], 'timezone'];
     }
 
-    public function testItRejectsASchedulerSectionThatIsNotAnArray(): void
+    #[TestWith(['x'])]
+    #[TestWith([null])]
+    public function testItRejectsASchedulerSectionThatIsNotAnArray(mixed $section): void
     {
         $this->expectException(SchedulerException::class);
 
         (new SchedulerConfig([
-            'scheduler' => 'x',
+            'scheduler' => $section,
         ]))->tasks();
     }
 

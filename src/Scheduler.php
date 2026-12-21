@@ -6,6 +6,8 @@ namespace Sirix\Mezzio\Scheduler;
 
 use const PHP_INT_MAX;
 
+use Closure;
+use DateTimeImmutable;
 use DateTimeZone;
 use Psr\Log\LoggerInterface;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
@@ -59,7 +61,10 @@ final class Scheduler
         $this->generator  = new MessageGenerator($schedule, self::NAME, $clock, $this->checkpoint);
     }
 
-    public function startDue(): void
+    /**
+     * @param null|Closure(): bool $shouldStop asked before every start; the tasks left are due in the next process
+     */
+    public function startDue(?Closure $shouldStop = null): void
     {
         try {
             // Without tasks nothing is held back, and Symfony does not keep the lock.
@@ -70,7 +75,17 @@ final class Scheduler
             }
 
             $started = false;
+            $index   = PHP_INT_MAX;
+            $time    = null;
             foreach ($this->generator->getMessages() as $task) {
+                if ($shouldStop instanceof Closure && $shouldStop()) {
+                    // Leaving the loop marks this task as done, so keep the position before it to put it back.
+                    $time  = $this->checkpoint->time();
+                    $index = $this->checkpoint->index();
+
+                    break;
+                }
+
                 // The generator is typed as yielding objects; only tasks go in.
                 if ($task instanceof Task) {
                     $this->runner->start($task);
@@ -78,11 +93,11 @@ final class Scheduler
                 }
             }
 
-            if ($started) {
+            if ($started || $time instanceof DateTimeImmutable) {
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a
-                // finished run through again, so mark every position as done.
+                // finished run through again, so mark every position as done unless some are left.
                 // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
-                $this->checkpoint->save($this->checkpoint->time()->setTimezone(new DateTimeZone('UTC')), PHP_INT_MAX);
+                $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
             }
         } catch (LockExceptionInterface|SchedulerExceptionInterface $exception) {
             throw new SchedulerException($exception->getMessage(), 0, $exception);

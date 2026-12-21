@@ -8,6 +8,7 @@ use const GLOB_ONLYDIR;
 use const PHP_BINARY;
 
 use Closure;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
@@ -125,6 +126,54 @@ final class SchedulerFactoryTest extends TestCase
         }
 
         self::assertSame([3, 0, 0, 0, 0], $started);
+    }
+
+    /**
+     * @param list<int> $expected starts in the stopped call and in the two calls after it
+     */
+    #[DataProvider('provideStops')]
+    public function testItLeavesTheRestForTheNextSchedulerWhenStopped(
+        string $before,
+        string $due,
+        string $timezone,
+        int $allowed,
+        array $expected
+    ): void {
+        $this->clock->modify($before);
+        $task = [
+            'cron'      => '30 * * * *',
+            'arguments' => ['ok'],
+        ];
+        $factory = $this->factory([
+            'a' => $task,
+            'b' => $task,
+            'c' => $task,
+        ], $timezone);
+        $this->call($factory);
+        $this->clock->modify($due);
+
+        $scheduler = $factory->create(new BufferedOutput());
+        $scheduler->startDue(fn (): bool => $this->started() >= $allowed);
+        $scheduler->release();
+        $scheduler->wait();
+
+        self::assertSame($expected, [$this->started(), $this->call($factory), $this->call($factory)]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, int, list<int>}>
+     */
+    public static function provideStops(): iterable
+    {
+        yield 'before the first task' => ['10:00:01', '10:30:01', 'UTC', 0, [0, 3, 0]];
+
+        yield 'after the first task' => ['10:00:01', '10:30:01', 'UTC', 1, [1, 2, 0]];
+
+        yield 'after the last task' => ['10:00:01', '10:30:01', 'UTC', 3, [3, 0, 0]];
+
+        yield 'after missed runs' => ['10:00:01', '15:40:01', 'UTC', 1, [1, 2, 0]];
+
+        yield 'in the hour that clocks repeat' => ['2026-10-25 01:00:01', '2026-10-25 01:30:01', 'Europe/Berlin', 1, [1, 2, 0]];
     }
 
     public function testItRunsIntervals(): void

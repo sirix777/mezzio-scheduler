@@ -55,7 +55,7 @@ final class WorkCommand extends Command implements SignalableCommandInterface
             while (! $this->shouldStop) {
                 // Reap first: a task that has ended still holds its lock until polled and would be skipped.
                 $scheduler->poll();
-                $scheduler->startDue();
+                $scheduler->startDue(fn (): bool => $this->shouldStop);
                 // A signal interrupts the sleep.
                 usleep($scheduler->poll() ? 100_000 : 1_000_000);
             }

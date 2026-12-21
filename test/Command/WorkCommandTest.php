@@ -12,6 +12,7 @@ use const SIGTERM;
 
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Sirix\Mezzio\Scheduler\Command\WorkCommand;
@@ -22,8 +23,10 @@ use Sirix\Mezzio\Scheduler\Task;
 use Sirix\Mezzio\Scheduler\TaskRunner;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
 use SirixTest\Mezzio\Scheduler\TestAsset\CountingLogger;
+use Stringable;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\Clock;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
@@ -132,6 +135,43 @@ final class WorkCommandTest extends TestCase
         }
 
         self::assertSame('done', file_get_contents($this->dir . '-marker'));
+    }
+
+    public function testItStartsNoFurtherTasksAfterASignal(): void
+    {
+        $logger  = new CountingLogger();
+        $locks   = new LockFactory(new InMemoryStore());
+        $command = new WorkCommand($this->factory(null), true);
+        $clock   = new MockClock('2026-12-21 10:00:01', 'UTC');
+        // Handles the signal while the first of two due tasks is being started.
+        $stopOnStart = new class($command, $logger) extends AbstractLogger {
+            public function __construct(private readonly WorkCommand $command, private readonly CountingLogger $logger) {}
+
+            /**
+             * @param array<string, mixed> $context
+             * @param mixed                $level
+             */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->logger->log($level, $message, $context);
+                $this->command->handleSignal(SIGTERM);
+            }
+        };
+        $scheduler = new Scheduler(
+            [new Task('a', '* * * * *', null, ['ok'], 'config'), new Task('b', '* * * * *', null, ['ok'], 'config')],
+            new DateTimeZone('UTC'),
+            new TaskRunner([PHP_BINARY, __DIR__ . '/../Fixture/console.php'], $locks, $stopOnStart, new BufferedOutput()),
+            new ArrayAdapter(),
+            $locks->createLock('schedule', null),
+            $clock,
+            $logger,
+        );
+        $scheduler->startDue();
+        $clock->modify('10:01:01');
+
+        $command->work($scheduler);
+
+        self::assertSame(1, $logger->count('Scheduled task {task} started'));
     }
 
     public function testItRefusesToStartWithoutPcntl(): void

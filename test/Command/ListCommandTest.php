@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace SirixTest\Mezzio\Scheduler\Command;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Sirix\Mezzio\Scheduler\Command\ListCommand;
+use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
 use SirixTest\Mezzio\Scheduler\TestAsset\PruneCommand;
@@ -73,6 +75,24 @@ final class ListCommandTest extends TestCase
     public function testItSaysWhenThereAreNoTasks(): void
     {
         self::assertStringContainsString('No scheduled tasks.', $this->execute([]));
+    }
+
+    /**
+     * @param array<string, mixed> $scheduler
+     */
+    #[TestWith([[
+        'state_dir' => [],
+    ]])]
+    #[TestWith([[
+        'timezone' => 'Mars/Base',
+    ]])]
+    public function testItRejectsConfigurationTheSchedulerWouldReject(array $scheduler): void
+    {
+        $this->expectException(SchedulerException::class);
+
+        $this->execute([
+            'scheduler' => $scheduler,
+        ]);
     }
 
     public function testItIsNamedForLazyLoading(): void

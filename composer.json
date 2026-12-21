@@ -52,12 +52,13 @@
     },
     "archive": {
         "exclude": [
-            "/.github/",
-            "/.php-cs-fixer.cache",
-            "/.phpunit.cache/",
-            "/build/",
-            "/composer.lock",
-            "/vendor/"
+            "/*",
+            "/.*",
+            "!/CHANGELOG.md",
+            "!/LICENSE",
+            "!/README.md",
+            "!/composer.json",
+            "!/src"
         ]
     },
     "config": {

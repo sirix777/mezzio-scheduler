@@ -31,15 +31,18 @@ final class ListCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $tasks = $this->config->tasks();
+        // Everything is validated, also what this command does not use, so that it fails when the scheduler would.
+        $tasks    = $this->config->tasks();
+        $timezone = $this->config->timezone();
+        $this->config->stateDir();
+
         if ([] === $tasks) {
             $output->writeln('No scheduled tasks.');
 
             return Command::SUCCESS;
         }
 
-        $timezone = $this->config->timezone();
-        $rows     = [];
+        $rows = [];
 
         foreach ($tasks as $task) {
             $rows[] = [

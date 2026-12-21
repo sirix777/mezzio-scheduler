@@ -13,6 +13,8 @@ use LogicException;
 use ReflectionClass;
 use RuntimeException;
 use Sirix\Mezzio\Scheduler\Attribute\Scheduled;
+use Sirix\Mezzio\Scheduler\Command\RunCommand;
+use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
 
@@ -25,6 +27,7 @@ use function array_keys;
 use function class_exists;
 use function date_default_timezone_get;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_int;
 use function is_string;
@@ -48,7 +51,9 @@ final readonly class SchedulerConfig
      */
     public function tasks(): array
     {
-        $entries = $this->section()['tasks'] ?? [];
+        $entries = ($this->section() + [
+            'tasks' => [],
+        ])['tasks'];
         if (! is_array($entries)) {
             throw new SchedulerException('Config "scheduler.tasks" must be a map of command name to task options.');
         }
@@ -66,6 +71,11 @@ final readonly class SchedulerConfig
                 : null;
 
             if (false !== $entry && ($configured || null !== $attribute)) {
+                if (in_array($serviceId, [RunCommand::class, WorkCommand::class], true)) {
+                    // A nested worker waits for its parent's lock while the parent waits for it to exit.
+                    throw new SchedulerException(sprintf('Scheduler task "%s": the scheduler cannot run itself.', $name));
+                }
+
                 try {
                     $scheduled = $attribute?->newInstance();
                 } catch (Error $error) {
@@ -85,7 +95,9 @@ final readonly class SchedulerConfig
 
     public function stateDir(): string
     {
-        $dir = $this->section()['state_dir'] ?? 'data/scheduler';
+        $dir = ($this->section() + [
+            'state_dir' => 'data/scheduler',
+        ])['state_dir'];
         if (! is_string($dir) || '' === $dir) {
             throw new SchedulerException('Config "scheduler.state_dir" must be a non-empty string.');
         }
@@ -95,7 +107,9 @@ final readonly class SchedulerConfig
 
     public function timezone(): DateTimeZone
     {
-        $timezone = $this->section()['timezone'] ?? date_default_timezone_get();
+        $timezone = ($this->section() + [
+            'timezone' => date_default_timezone_get(),
+        ])['timezone'];
         if (! is_string($timezone)) {
             throw new SchedulerException('Config "scheduler.timezone" must be a time zone name.');
         }
@@ -112,7 +126,9 @@ final readonly class SchedulerConfig
      */
     private function section(): array
     {
-        $section = $this->config['scheduler'] ?? [];
+        $section = ($this->config + [
+            'scheduler' => [],
+        ])['scheduler'];
         if (! is_array($section)) {
             throw new SchedulerException('Config "scheduler" must be an array.');
         }
@@ -145,7 +161,9 @@ final readonly class SchedulerConfig
             $every = $entry['every'] ?? null;
         }
 
-        $arguments = $entry['arguments'] ?? $arguments;
+        $arguments = ($entry + [
+            'arguments' => $arguments,
+        ])['arguments'];
 
         if (null !== $cron && null !== $every) {
             throw new SchedulerException(sprintf('Scheduler task "%s": set either "cron" or "every", not both.', $name));

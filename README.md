@@ -63,7 +63,7 @@ A `tasks` entry is keyed by command name and merged over the attribute field by 
 
 `ConfigAggregator` appends list values from different files. Set `arguments` of one command in one config file only, or the lists are joined.
 
-Invalid configuration, such as an unknown command, both or neither of `cron` and `every`, a bad expression or time zone, an unknown key or a wrong type, makes the three commands fail with a message naming the task, before anything is started. `vendor/bin/laminas list` keeps working.
+Invalid configuration, such as an unknown command, both or neither of `cron` and `every`, a bad expression or time zone, an unknown key, a wrong type or `null`, or scheduling `schedule:run` or `schedule:work` itself, makes the three commands fail with a message naming the task, before anything is started. `vendor/bin/laminas list` keeps working.
 
 The configuration is read once at start. Restart the worker after a deploy.
 
@@ -103,7 +103,9 @@ A relative `state_dir` resolves from the project root, so a deploy into release 
 
 Keep `state_dir` on a persistent volume. When it is lost, for example with a recreated container, missed runs are not caught up and intervals start over.
 
-If the scheduler ran while the system clock was wrongly ahead, nothing is due until that time comes; delete `state_dir` to recover.
+If the scheduler ran while the system clock was wrongly ahead, nothing is due until that time comes; reset `state_dir` to recover.
+
+Before deleting or replacing `state_dir`, stop every scheduler, including the cron line, and wait until all tasks have exited, also those left by a killed scheduler. A running process keeps its locks on the old files, so a scheduler using the new directory could start the same task a second time.
 
 ## Logging
 
@@ -114,6 +116,8 @@ Messages go to the `Psr\Log\LoggerInterface` from the container when one is regi
 - The first call only records the starting point and runs nothing.
 - An interval is counted from the moment the state was created, not from the end of the previous run; the first run comes after one full interval. Prefer `cron` for anything rarer than hourly, because a restart that loses the state restarts every interval.
 - The checkpoint is shared by all tasks and moves only when something runs. A task that is newly added may run once right away, if its time fell after the last recorded run.
+- After downtime the missed times are stepped through before anything starts, which takes a few seconds for `every: 1` after a month and proportionally less for longer intervals.
+- When `schedule:work` is stopped between two starts, the remaining due tasks run after the restart. If that restart also changes the task list, one of them may be missed or run twice.
 - One host and one state directory. There is no coordination between servers.
 - No timeouts, retries, jitter, per-task time zones, run history or hooks. A failed task waits for its next due time.
 - A `--container` option or `php -d` flags given to the scheduler are not passed on to the tasks.

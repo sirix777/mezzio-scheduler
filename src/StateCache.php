@@ -12,7 +12,7 @@ use function sprintf;
 
 /**
  * symfony/scheduler before 8.2 ignores a failed write of its checkpoint, so every call would be a first call and
- * nothing would ever run. This reads the value back and fails loudly instead.
+ * nothing would ever run. This writes the state back when it reads it and fails loudly instead.
  */
 final readonly class StateCache implements CacheInterface
 {
@@ -27,8 +27,8 @@ final readonly class StateCache implements CacheInterface
     {
         $value = $this->adapter->get($key, $callback, $beta, $metadata);
 
-        // An old value that is still stored also counts: it means the new one was not.
-        if ($this->adapter->getItem($key)->get() != $value) {
+        // Saving what was just read proves the state is writable before the scheduler starts anything.
+        if (! $this->adapter->save($this->adapter->getItem($key)->set($value))) {
             throw new SchedulerException(sprintf('Scheduler state cannot be saved in "%s".', $this->stateDir));
         }
 

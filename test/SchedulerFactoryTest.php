@@ -292,6 +292,7 @@ final class SchedulerFactoryTest extends TestCase
         ]);
         $this->call($factory);
         $this->clock->modify('10:01:01');
+        $started = $this->started();
         $this->chmodTree(0o555);
 
         try {
@@ -299,6 +300,7 @@ final class SchedulerFactoryTest extends TestCase
             $this->call($factory);
         } finally {
             $this->chmodTree(0o755);
+            self::assertSame($started, $this->started());
         }
     }
 

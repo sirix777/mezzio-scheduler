@@ -12,6 +12,8 @@ Requires PHP 8.3-8.6 and `laminas/laminas-cli`. With `laminas/laminas-component-
 
 `ext-pcntl` is needed by `schedule:work` only.
 
+The public API is the `Scheduled` attribute, `ConfigProvider`, `SchedulerException`, the config keys and the command names; everything else is `@internal` and may change in any release.
+
 ## Commands
 
 - `schedule:run` starts every task that is due, waits for them to finish and exits. Exit code 1 if a task failed. Call it from system cron.
@@ -85,6 +87,8 @@ service:
     timeout_stop_sec: 90
 ```
 
+RoadRunner resolves the relative `vendor/bin/laminas` from its own working directory: start `rr` in the project directory or with `-w /app`.
+
 On `SIGTERM` or `SIGINT` the worker starts nothing new, waits for the running tasks and exits. It sets no wait limit: `timeout_stop_sec` is the limit. Without `ext-pcntl` the command refuses to start.
 
 The worker waits for running tasks only when it alone is signalled. Ctrl-C in a terminal, or a supervisor that signals the whole process group, stops the tasks too. systemd does this by default (`KillMode=control-group`); use `KillMode=mixed`.
@@ -95,11 +99,15 @@ The worker holds the checkpoint lock while it lives. A second `schedule:work` st
 
 `state_dir` keeps the checkpoint and the lock files. It is created when missing and must be writable by the user that runs the scheduler, including files made earlier by another user such as root. If the state cannot be saved, `schedule:run` and `schedule:work` fail with an error before anything starts.
 
+A relative `state_dir` resolves from the project root, so a deploy into release directories needs an absolute path shared by all releases.
+
 Keep `state_dir` on a persistent volume. When it is lost, for example with a recreated container, missed runs are not caught up and intervals start over.
+
+If the scheduler ran while the system clock was wrongly ahead, nothing is due until that time comes; delete `state_dir` to recover.
 
 ## Logging
 
-Messages go to the `Psr\Log\LoggerInterface` from the container when one is registered, otherwise to the console. Started and finished tasks are logged at info level, failed tasks at error, skipped ones at warning. Arguments are never logged. The console shows errors and warnings always, and started and finished messages with `-vv`. A task's own output is passed through as it arrives.
+Messages go to the `Psr\Log\LoggerInterface` from the container when one is registered, otherwise to the console. Started and finished tasks are logged at info level, failed tasks at error, skipped ones at warning. Arguments are never logged. The console shows errors and warnings always, and started and finished messages with `-vv`. `-v` or `-q` given to the scheduler also applies to the tasks, through `SHELL_VERBOSITY`. A task's own output is passed through as it arrives.
 
 ## Limitations
 
@@ -109,7 +117,7 @@ Messages go to the `Psr\Log\LoggerInterface` from the container when one is regi
 - One host and one state directory. There is no coordination between servers.
 - No timeouts, retries, jitter, per-task time zones, run history or hooks. A failed task waits for its next due time.
 - A `--container` option or `php -d` flags given to the scheduler are not passed on to the tasks.
-- If the scheduler is killed with `SIGKILL`, surviving tasks inherit the lock files, so no task overlaps itself, but no new task starts until all of them have exited.
+- If the scheduler is killed with `SIGKILL`, or `schedule:run` is stopped by any signal, surviving tasks inherit the lock files. No task overlaps itself, but until all of them have exited some or all due tasks are not started, and the scheduler logs a warning meanwhile.
 
 ## License
 

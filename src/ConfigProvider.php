@@ -8,6 +8,8 @@ use Sirix\Mezzio\Scheduler\Command\ListCommand;
 use Sirix\Mezzio\Scheduler\Command\ListCommandFactory;
 use Sirix\Mezzio\Scheduler\Command\RunCommand;
 use Sirix\Mezzio\Scheduler\Command\RunCommandFactory;
+use Sirix\Mezzio\Scheduler\Command\WorkCommand;
+use Sirix\Mezzio\Scheduler\Command\WorkCommandFactory;
 
 final class ConfigProvider
 {
@@ -23,12 +25,14 @@ final class ConfigProvider
                     SchedulerFactory::class => SchedulerFactoryFactory::class,
                     RunCommand::class       => RunCommandFactory::class,
                     ListCommand::class      => ListCommandFactory::class,
+                    WorkCommand::class      => WorkCommandFactory::class,
                 ],
             ],
             'laminas-cli'  => [
                 'commands' => [
                     'schedule:run'  => RunCommand::class,
                     'schedule:list' => ListCommand::class,
+                    'schedule:work' => WorkCommand::class,
                 ],
             ],
         ];

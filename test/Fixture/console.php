@@ -43,6 +43,13 @@ switch ($mode) {
 
         break;
 
+    case 'term-parent':
+        \posix_kill(\posix_getppid(), SIGTERM);
+
+        $sleep();
+
+        break;
+
     case 'kill':
         \posix_kill(\posix_getpid(), SIGKILL);
 

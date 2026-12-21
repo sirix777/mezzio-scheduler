@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SirixTest\Mezzio\Scheduler;
 
 use const PHP_BINARY;
+use const SIGTERM;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -12,6 +13,7 @@ use Symfony\Component\Process\Process;
 use function copy;
 use function dirname;
 use function file_put_contents;
+use function is_file;
 use function mkdir;
 use function symlink;
 use function usleep;
@@ -63,6 +65,26 @@ final class LaminasCliTest extends TestCase
         usleep(1_100_000);
         self::assertSame(0, $this->runSchedule());
         self::assertFileExists($this->project . '/marker');
+    }
+
+    public function testItWorksUntilItIsStopped(): void
+    {
+        $process = new Process([PHP_BINARY, $this->project . '/vendor/bin/laminas', 'schedule:work'], '/', null, null, 20);
+        $process->start();
+
+        try {
+            for ($i = 0; $i < 150 && ! is_file($this->project . '/marker'); ++$i) {
+                usleep(100_000);
+            }
+
+            self::assertFileExists($this->project . '/marker');
+            $process->signal(SIGTERM);
+            $process->wait();
+        } finally {
+            $process->stop(0);
+        }
+
+        self::assertSame(0, $process->getExitCode());
     }
 
     private function runSchedule(): int

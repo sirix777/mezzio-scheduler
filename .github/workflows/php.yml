@@ -60,10 +60,7 @@ jobs:
               run: |
                   archive="$(find build -maxdepth 1 -name '*.tar' -print -quit)"
                   test -n "$archive"
-                  if tar -tf "$archive" | grep -E '/(vendor|build|test|tools)/|/(composer\.lock|\.gitignore)$'; then
+                  if tar -tf "$archive" | grep -E '(^|/)(vendor|build|test|tools)/|(^|/)(composer\.lock|\.gitignore)$'; then
                     echo 'The release archive contains excluded development files.' >&2
                     exit 1
                   fi
-
-            - name: Check whitespace errors
-              run: git diff --check

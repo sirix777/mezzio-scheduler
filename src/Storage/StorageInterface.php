@@ -20,7 +20,7 @@ interface StorageInterface
 
     /**
      * @param non-empty-string $namespace separates applications that share the storage; holds the configured prefix and
-     *                                    only letters, digits, "_", "." and "-"
+     *                                    only letters, digits, "." and "-"
      */
     public function cache(string $namespace): CacheInterface&CacheItemPoolInterface;
 }

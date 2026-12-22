@@ -116,7 +116,7 @@ return [
     ],
     'scheduler' => [
         'storage_client' => 'app.redis', // container service: ext-redis, Redis cluster or Predis client
-        'prefix'         => 'shop',      // letters, digits, "_", "." and "-"
+        'prefix'         => 'shop',      // letters, digits, "." and "-"
     ],
 ];
 ```
@@ -160,7 +160,11 @@ final readonly class PdoStorage implements StorageInterface
 }
 ```
 
-Register it in the container with a factory that passes the connection, and point the `StorageInterface` alias at it; `storage_client` is only read by `RedisStorage`. Both classes create their table on first use. PDO does not reconnect, so run `schedule:work` under a supervisor that restarts it. Avoid `MysqlStore` for the locks: they belong to the connection, and their loss goes unnoticed when it drops.
+Register it in the container with a factory that passes the connection, and point the `StorageInterface` alias at it; `storage_client` is only read by `RedisStorage`. Both classes create their table on first use, but several processes starting at the same time on an empty database can fail once; create the tables in a migration when several hosts run the scheduler or the database user may not create them.
+
+PDO does not reconnect: after a lost connection `schedule:work` waits for its running tasks and exits with an error, so run it under a supervisor that restarts it. Its locks stay in the table until they expire, so the restarted worker can stand by for about 5 minutes, and a task that runs longer than that after the loss can overlap with a new run. As with Redis, hosts need synchronised clocks and the same task configuration.
+
+Avoid `MysqlStore` and `PostgreSqlStore` for the locks: the server drops them together with the connection, while the tasks still run.
 
 With `sirix/cycle-orm-factory` the factory can reuse the connection settings of Cycle:
 
@@ -184,7 +188,7 @@ final class PdoStorageFactory
 }
 ```
 
-The storage opens its own connection, because Cycle does not expose its PDO object. The tables are named `lock_keys` and `cache_items`, without the table prefix of Cycle; create them in a migration if the database user may not.
+The storage opens its own connection, because Cycle does not expose its PDO object. The tables are named `lock_keys` and `cache_items`, without the table prefix of Cycle and, on PostgreSQL, outside the `schema` set in its connection.
 
 Switching storage or changing `prefix` does not move the locks and the state: stop every scheduler and wait for every task first.
 

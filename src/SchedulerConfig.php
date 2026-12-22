@@ -127,8 +127,9 @@ final readonly class SchedulerConfig
         $prefix = ($this->section() + [
             'prefix' => '',
         ])['prefix'];
-        if (! is_string($prefix) || 1 !== preg_match('/\A[A-Za-z0-9_.-]*\z/', $prefix)) {
-            throw new SchedulerException('Config "scheduler.prefix" must be a string of letters, digits, "_", "." and "-".');
+        // No "_": the database caches of Symfony reject it in a namespace.
+        if (! is_string($prefix) || 1 !== preg_match('/\A[A-Za-z0-9.-]*\z/', $prefix)) {
+            throw new SchedulerException('Config "scheduler.prefix" must be a string of letters, digits, "." and "-".');
         }
 
         return $prefix;

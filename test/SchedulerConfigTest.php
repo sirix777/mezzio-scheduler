@@ -18,6 +18,7 @@ use SirixTest\Mezzio\Scheduler\TestAsset\BothFieldsCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\ChildCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\CronCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\PlainCommand;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
 
 use function date_default_timezone_get;
 
@@ -480,9 +481,21 @@ final class SchedulerConfigTest extends TestCase
         self::assertNotSame($prefixed('shop')->prefixed('task.eu.schedule'), $prefixed('shop.task.eu')->prefixed('schedule'));
     }
 
+    public function testDatabaseCachesAcceptEveryAllowedPrefix(): void
+    {
+        $config = new SchedulerConfig([
+            'scheduler' => [
+                'prefix' => 'aZ09.-',
+            ],
+        ]);
+
+        // They allow fewer characters than the other caches and check them when constructed, before connecting.
+        self::assertNotEmpty([new PdoAdapter('sqlite::memory:', $config->cacheNamespace())]);
+    }
+
     public function testItRejectsAnInvalidPrefix(): void
     {
-        foreach (['app:prod', 'a b', "app\n", 5, null] as $prefix) {
+        foreach (['app:prod', 'my_app', 'a b', "app\n", 5, null] as $prefix) {
             try {
                 (new SchedulerConfig([
                     'scheduler' => [

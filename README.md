@@ -162,6 +162,30 @@ final readonly class PdoStorage implements StorageInterface
 
 Register it in the container with a factory that passes the connection, and point the `StorageInterface` alias at it; `storage_client` is only read by `RedisStorage`. Both classes create their table on first use. PDO does not reconnect, so run `schedule:work` under a supervisor that restarts it. Avoid `MysqlStore` for the locks: they belong to the connection, and their loss goes unnoticed when it drops.
 
+With `sirix/cycle-orm-factory` the factory can reuse the connection settings of Cycle:
+
+```php
+use Psr\Container\ContainerInterface;
+
+final class PdoStorageFactory
+{
+    public function __invoke(ContainerInterface $container): PdoStorage
+    {
+        // "mysql" is the name of the connection in "cycle.db-config".
+        $connection = $container->get('config')['cycle']['db-config']['connections']['mysql']->connection;
+
+        return new PdoStorage(new \PDO(
+            $connection->getDsn(),
+            $connection->getUsername(),
+            $connection->getPassword(),
+            $connection->getOptions(),
+        ));
+    }
+}
+```
+
+The storage opens its own connection, because Cycle does not expose its PDO object. The tables are named `lock_keys` and `cache_items`, without the table prefix of Cycle; create them in a migration if the database user may not.
+
 Switching storage or changing `prefix` does not move the locks and the state: stop every scheduler and wait for every task first.
 
 ## State directory

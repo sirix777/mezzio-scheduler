@@ -10,6 +10,7 @@ use DateTimeZone;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Sirix\ContainerResolver\ContainerResolver;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
 use Symfony\Component\Clock\Clock;
 
 use function get_included_files;
@@ -31,6 +32,7 @@ final class SchedulerFactoryFactory
             // The running script as PHP resolved it: absolute, and valid after laminas-cli changes the directory,
             // unlike a relative $_SERVER['argv'][0].
             [PHP_BINARY, get_included_files()[0]],
+            static fn (): StorageInterface => $resolver->getAs(StorageInterface::class, StorageInterface::class),
         );
     }
 }

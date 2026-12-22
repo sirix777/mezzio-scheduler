@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to Semantic Versioning.
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- `Storage\StorageInterface` makes the place of the checkpoint and the locks replaceable; the scheduler passes it the cache namespace with the prefix applied.
+- `Storage\RedisStorage` keeps them in Redis, so that several hosts can run the scheduler with one active at a time.
+- Config keys `scheduler.storage_client` and `scheduler.prefix`.
+
+### Changed
+- When a task lock cannot be taken because the storage fails, the command fails and the run stays due, instead of being logged and dropped.
+- The checkpoint lock has a TTL of 300 seconds whatever the schedule.
+- Task locks have a TTL of 300 seconds and are renewed while the task runs; the filesystem storage ignores it.
+- A lock that cannot be released is logged as a warning instead of failing the command.
+- `psr/cache` is a direct requirement.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

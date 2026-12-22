@@ -19,6 +19,7 @@ use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\Scheduler;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
 use Sirix\Mezzio\Scheduler\Task;
 use Sirix\Mezzio\Scheduler\TaskRunner;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
@@ -37,6 +38,7 @@ use function file_get_contents;
 use function pcntl_alarm;
 use function pcntl_async_signals;
 use function pcntl_signal;
+use function str_contains;
 
 final class WorkCommandTest extends TestCase
 {
@@ -192,6 +194,34 @@ final class WorkCommandTest extends TestCase
         self::assertFalse($command->handleSignal(SIGTERM));
     }
 
+    public function testItReleasesTheCheckpointLockWhenWaitingFails(): void
+    {
+        $locks  = new LockFactory(new InMemoryStore());
+        $logger = new class extends AbstractLogger {
+            /** @param array<string, mixed> $context */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if (str_contains((string) $message, 'finished')) {
+                    throw new RuntimeException('logger down');
+                }
+            }
+        };
+        $runner    = new TaskRunner([PHP_BINARY, __DIR__ . '/../Fixture/console.php'], $locks, $logger, new BufferedOutput());
+        $lock      = $locks->createLock('schedule');
+        $scheduler = new Scheduler([], new DateTimeZone('UTC'), $runner, new ArrayAdapter(), $lock, new MockClock(), $logger);
+        self::assertTrue($lock->acquire());
+        $runner->start(new Task('t', null, 60, ['ok'], 'config'));
+        $command = new WorkCommand($this->factory(null), true);
+        $command->handleSignal(SIGTERM);
+
+        try {
+            $command->work($scheduler);
+            self::fail('Expected the logger to throw.');
+        } catch (RuntimeException) {
+            self::assertFalse($lock->isAcquired());
+        }
+    }
+
     public function testItIsNamedForLazyLoading(): void
     {
         $command = new WorkCommand($this->factory(null), true);
@@ -216,26 +246,29 @@ final class WorkCommandTest extends TestCase
 
     private function factory(?LoggerInterface $logger, string $mode = 'term-parent'): SchedulerFactory
     {
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'state_dir' => $this->dir,
+                'tasks'     => [
+                    'term-parent' => [
+                        'every'     => 1,
+                        'arguments' => [$mode, $this->dir . '-marker'],
+                    ],
+                ],
+            ],
+            'laminas-cli' => [
+                'commands' => [
+                    'term-parent' => 'term-parent',
+                ],
+            ],
+        ]);
+
         return new SchedulerFactory(
-            new SchedulerConfig([
-                'scheduler'   => [
-                    'state_dir' => $this->dir,
-                    'tasks'     => [
-                        'term-parent' => [
-                            'every'     => 1,
-                            'arguments' => [$mode, $this->dir . '-marker'],
-                        ],
-                    ],
-                ],
-                'laminas-cli' => [
-                    'commands' => [
-                        'term-parent' => 'term-parent',
-                    ],
-                ],
-            ]),
+            $config,
             $logger,
             new Clock(),
             [PHP_BINARY, __DIR__ . '/../Fixture/console.php'],
+            static fn (): FilesystemStorage => new FilesystemStorage($config),
         );
     }
 }

@@ -18,6 +18,7 @@ use SirixTest\Mezzio\Scheduler\TestAsset\BothFieldsCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\ChildCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\CronCommand;
 use SirixTest\Mezzio\Scheduler\TestAsset\PlainCommand;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
 
 use function date_default_timezone_get;
 
@@ -443,6 +444,85 @@ final class SchedulerConfigTest extends TestCase
         (new SchedulerConfig([
             'scheduler' => $section,
         ]))->tasks();
+    }
+
+    public function testThePrefixIsEmptyByDefault(): void
+    {
+        $config = new SchedulerConfig([]);
+
+        self::assertSame('', $config->prefix());
+        self::assertNull($config->storageClient());
+        self::assertSame('schedule', $config->prefixed('schedule'));
+        self::assertSame('scheduler', $config->cacheNamespace());
+    }
+
+    public function testItPrefixesNames(): void
+    {
+        $config = new SchedulerConfig([
+            'scheduler' => [
+                'prefix'         => 'app',
+                'storage_client' => 'redis',
+            ],
+        ]);
+
+        self::assertSame('app:task.a:b', $config->prefixed('task.a:b'));
+        self::assertSame('app.scheduler', $config->cacheNamespace());
+        self::assertSame('redis', $config->storageClient());
+    }
+
+    public function testLockNamesOfDifferentPrefixesNeverMeet(): void
+    {
+        $prefixed = static fn (string $prefix): SchedulerConfig => new SchedulerConfig([
+            'scheduler' => [
+                'prefix' => $prefix,
+            ],
+        ]);
+
+        self::assertNotSame($prefixed('shop')->prefixed('task.eu.schedule'), $prefixed('shop.task.eu')->prefixed('schedule'));
+    }
+
+    public function testDatabaseCachesAcceptEveryAllowedPrefix(): void
+    {
+        $config = new SchedulerConfig([
+            'scheduler' => [
+                'prefix' => 'aZ09.-',
+            ],
+        ]);
+
+        // They allow fewer characters than the other caches and check them when constructed, before connecting.
+        self::assertNotEmpty([new PdoAdapter('sqlite::memory:', $config->cacheNamespace())]);
+    }
+
+    public function testItRejectsAnInvalidPrefix(): void
+    {
+        foreach (['app:prod', 'my_app', 'a b', "app\n", 5, null] as $prefix) {
+            try {
+                (new SchedulerConfig([
+                    'scheduler' => [
+                        'prefix' => $prefix,
+                    ],
+                ]))->prefix();
+                self::fail('Expected an exception.');
+            } catch (SchedulerException $exception) {
+                self::assertStringContainsString('scheduler.prefix', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testItRejectsAnInvalidStorageClient(): void
+    {
+        foreach (['', 5] as $client) {
+            try {
+                (new SchedulerConfig([
+                    'scheduler' => [
+                        'storage_client' => $client,
+                    ],
+                ]))->storageClient();
+                self::fail('Expected an exception.');
+            } catch (SchedulerException $exception) {
+                self::assertStringContainsString('scheduler.storage_client', $exception->getMessage());
+            }
+        }
     }
 
     /**

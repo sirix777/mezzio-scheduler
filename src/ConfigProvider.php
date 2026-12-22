@@ -10,6 +10,11 @@ use Sirix\Mezzio\Scheduler\Command\RunCommand;
 use Sirix\Mezzio\Scheduler\Command\RunCommandFactory;
 use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\Command\WorkCommandFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorageFactory;
+use Sirix\Mezzio\Scheduler\Storage\RedisStorage;
+use Sirix\Mezzio\Scheduler\Storage\RedisStorageFactory;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
 
 final class ConfigProvider
 {
@@ -20,12 +25,17 @@ final class ConfigProvider
     {
         return [
             'dependencies' => [
+                'aliases'   => [
+                    StorageInterface::class => FilesystemStorage::class,
+                ],
                 'factories' => [
-                    SchedulerConfig::class  => SchedulerConfigFactory::class,
-                    SchedulerFactory::class => SchedulerFactoryFactory::class,
-                    RunCommand::class       => RunCommandFactory::class,
-                    ListCommand::class      => ListCommandFactory::class,
-                    WorkCommand::class      => WorkCommandFactory::class,
+                    FilesystemStorage::class => FilesystemStorageFactory::class,
+                    RedisStorage::class      => RedisStorageFactory::class,
+                    SchedulerConfig::class   => SchedulerConfigFactory::class,
+                    SchedulerFactory::class  => SchedulerFactoryFactory::class,
+                    RunCommand::class        => RunCommandFactory::class,
+                    ListCommand::class       => ListCommandFactory::class,
+                    WorkCommand::class       => WorkCommandFactory::class,
                 ],
             ],
             'laminas-cli'  => [

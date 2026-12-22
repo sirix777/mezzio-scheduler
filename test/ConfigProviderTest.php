@@ -12,6 +12,9 @@ use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\ConfigProvider;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
+use Sirix\Mezzio\Scheduler\Storage\RedisStorage;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
 
 final class ConfigProviderTest extends TestCase
 {
@@ -49,5 +52,21 @@ final class ConfigProviderTest extends TestCase
             ],
             (new ConfigProvider())()['laminas-cli']['commands'],
         );
+    }
+
+    public function testTheStorageCanBeReplaced(): void
+    {
+        $config    = (new ConfigProvider())();
+        $container = new ServiceManager($config['dependencies']);
+        $container->setService('config', $config);
+        self::assertInstanceOf(FilesystemStorage::class, $container->get(StorageInterface::class));
+
+        self::assertInstanceOf(RedisStorage::class, $container->get(RedisStorage::class));
+
+        $custom                                                     = $this->createStub(StorageInterface::class);
+        $config['dependencies']['aliases'][StorageInterface::class] = 'custom';
+        $config['dependencies']['services']['custom']               = $custom;
+
+        self::assertSame($custom, (new ServiceManager($config['dependencies']))->get(StorageInterface::class));
     }
 }

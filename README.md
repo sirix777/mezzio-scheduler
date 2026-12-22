@@ -12,7 +12,7 @@ Requires PHP 8.3-8.6 and `laminas/laminas-cli`. With `laminas/laminas-component-
 
 `ext-pcntl` is needed by `schedule:work` only.
 
-The public API is the `Scheduled` attribute, `ConfigProvider`, `SchedulerException`, the config keys and the command names; everything else is `@internal` and may change in any release.
+The public API is the `Scheduled` attribute, `ConfigProvider`, `SchedulerException`, `Storage\StorageInterface`, the service names `Storage\FilesystemStorage` and `Storage\RedisStorage`, the config keys and the command names; everything else is `@internal` and may change in any release.
 
 ## Commands
 
@@ -48,7 +48,8 @@ Set exactly one of `cron` (an expression, `@daily` and the like are allowed, has
 ```php
 return [
     'scheduler' => [
-        'state_dir' => 'data/scheduler',   // default
+        'state_dir' => 'data/scheduler',   // default, used by the filesystem storage
+        'prefix'    => '',                 // default, see "Storage"
         'timezone'  => 'UTC',              // default: PHP's default time zone
         'tasks'     => [
             'events:prune' => ['cron' => '30 4 * * *'],
@@ -97,7 +98,104 @@ The worker waits for running tasks only when it alone is signalled. Ctrl-C in a 
 
 The worker holds the checkpoint lock while it lives. A second `schedule:work` stays idle until the first exits, and `schedule:run` starts nothing meanwhile.
 
+## Storage
+
+The checkpoint and the locks are kept in the state directory by default. To keep them elsewhere, point the `StorageInterface` alias at another service.
+
+### Redis
+
+```php
+use Sirix\Mezzio\Scheduler\Storage\RedisStorage;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
+
+return [
+    'dependencies' => [
+        'aliases' => [
+            StorageInterface::class => RedisStorage::class,
+        ],
+    ],
+    'scheduler' => [
+        'storage_client' => 'app.redis', // container service: ext-redis, Redis cluster or Predis client
+        'prefix'         => 'shop',      // letters, digits, "." and "-"
+    ],
+];
+```
+
+Both keys are required. Install `ext-redis` or `predis/predis`; the client is yours to configure and register. `prefix` keeps applications that share a server apart: it is added to every lock name and to the cache namespace.
+
+Several hosts can run the scheduler on one Redis: one is active and the others stand by. Task locks prevent the same task from running twice at a time across them.
+
+- Hosts need synchronised clocks and the same task configuration.
+- A standby takes over only after the checkpoint lock expires, about 5 minutes after the active scheduler dies. A clean stop releases it once the running tasks have finished.
+- One failed Redis command can end `schedule:work`: it starts nothing new, waits for its running tasks and exits with an error. Run it under a supervisor that restarts it. A run whose task could not be locked stays due.
+- A task lock lives 300 seconds and is renewed while the scheduler waits for the task. After `SIGKILL` of the scheduler, an outage longer than that or lost keys, a running task can overlap with a run started by another scheduler.
+- Prefer Predis if tasks can run longer than a few minutes. An `ext-redis` client does not reconnect after the server went away, for example on a restart, so the locks of the tasks running then are not renewed and expire.
+- Redis must not evict or lose the keys, or missed runs are not caught up and tasks can overlap: use `noeviction` with persistence.
+- A failed read of the state looks like no state. If the following write succeeds, missed runs are skipped.
+
+### Own storage
+
+Implement `StorageInterface`: `lockStore()` returns a `symfony/lock` store that either holds a lock until it is released or supports expiration, `cache()` returns a PSR-6 pool for the given namespace that also implements the Symfony `CacheInterface`, as every `symfony/cache` adapter does. Implement `Stringable` as well to name the place in error messages. `prefix` is already part of the lock names and of the namespace, so pass the namespace on unchanged.
+
+For example, a database through PDO:
+
+```php
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
+use Symfony\Component\Lock\Store\PdoStore;
+
+final readonly class PdoStorage implements StorageInterface
+{
+    public function __construct(private \PDO $pdo) {}
+
+    public function lockStore(): PdoStore
+    {
+        return new PdoStore($this->pdo);
+    }
+
+    public function cache(string $namespace): PdoAdapter
+    {
+        return new PdoAdapter($this->pdo, $namespace);
+    }
+}
+```
+
+Register it in the container with a factory that passes the connection, and point the `StorageInterface` alias at it; `storage_client` is only read by `RedisStorage`. Both classes create their table on first use, but several processes starting at the same time on an empty database can fail once; create the tables in a migration when several hosts run the scheduler or the database user may not create them.
+
+PDO does not reconnect: after a lost connection `schedule:work` waits for its running tasks and exits with an error, so run it under a supervisor that restarts it. Its locks stay in the table until they expire, so the restarted worker can stand by for about 5 minutes, and a task that runs longer than that after the loss can overlap with a new run. As with Redis, hosts need synchronised clocks and the same task configuration.
+
+Avoid `MysqlStore` and `PostgreSqlStore` for the locks: the server drops them together with the connection, while the tasks still run.
+
+With `sirix/cycle-orm-factory` the factory can reuse the connection settings of Cycle:
+
+```php
+use Psr\Container\ContainerInterface;
+
+final class PdoStorageFactory
+{
+    public function __invoke(ContainerInterface $container): PdoStorage
+    {
+        // "mysql" is the name of the connection in "cycle.db-config".
+        $connection = $container->get('config')['cycle']['db-config']['connections']['mysql']->connection;
+
+        return new PdoStorage(new \PDO(
+            $connection->getDsn(),
+            $connection->getUsername(),
+            $connection->getPassword(),
+            $connection->getOptions(),
+        ));
+    }
+}
+```
+
+The storage opens its own connection, because Cycle does not expose its PDO object. The tables are named `lock_keys` and `cache_items`, without the table prefix of Cycle and, on PostgreSQL, outside the `schema` set in its connection.
+
+Switching storage or changing `prefix` does not move the locks and the state: stop every scheduler and wait for every task first.
+
 ## State directory
+
+This section describes the filesystem storage.
+
 
 `state_dir` keeps the checkpoint and the lock files. It is created when missing and must be writable by the user that runs the scheduler, including files made earlier by another user such as root. If the state cannot be saved, `schedule:run` and `schedule:work` fail with an error before anything starts.
 
@@ -120,10 +218,10 @@ Messages go to the `Psr\Log\LoggerInterface` from the container when one is regi
 - The checkpoint is shared by all tasks and moves only when something runs. A task that is newly added may run once right away, if its time fell after the last recorded run.
 - After downtime the missed times are stepped through before anything starts, which takes a few seconds for `every: 1` after a month and proportionally less for longer intervals.
 - When `schedule:work` is stopped between two starts, the remaining due tasks run after the restart. If that restart also changes the task list, one of them may be missed or run twice.
-- One host and one state directory. There is no coordination between servers.
+- With the filesystem storage: one host and one state directory, without coordination between servers.
 - No timeouts, retries, jitter, per-task time zones, run history or hooks. A failed task waits for its next due time.
 - A `--container` option or `php -d` flags given to the scheduler are not passed on to the tasks.
-- If the scheduler is killed with `SIGKILL`, or `schedule:run` is stopped by any signal, surviving tasks inherit the lock files. No task overlaps itself, but until all of them have exited some or all due tasks are not started, and the scheduler logs a warning meanwhile.
+- With the filesystem storage, if the scheduler is killed with `SIGKILL`, or `schedule:run` is stopped by any signal, surviving tasks inherit the lock files. No task overlaps itself, but until all of them have exited some or all due tasks are not started, and the scheduler logs a warning meanwhile.
 
 ## License
 

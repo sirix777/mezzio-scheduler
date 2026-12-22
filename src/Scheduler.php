@@ -7,12 +7,12 @@ namespace Sirix\Mezzio\Scheduler;
 use const PHP_INT_MAX;
 
 use Closure;
-use DateTimeImmutable;
 use DateTimeZone;
 use Psr\Log\LoggerInterface;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\Exception\ExceptionInterface as LockExceptionInterface;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Scheduler\Exception\ExceptionInterface as SchedulerExceptionInterface;
 use Symfony\Component\Scheduler\Generator\Checkpoint;
@@ -31,6 +31,8 @@ final class Scheduler
     private readonly MessageGenerator $generator;
 
     private readonly Checkpoint $checkpoint;
+
+    private readonly CheckpointCache $cache;
 
     private readonly bool $hasTasks;
 
@@ -57,7 +59,9 @@ final class Scheduler
         }
 
         $this->hasTasks   = [] !== $tasks;
-        $this->checkpoint = new Checkpoint(self::NAME, $lock, $cache);
+        $this->cache      = new CheckpointCache($cache);
+        // The lock stays here: Symfony would extend it until the next due time, and a standby would wait that long.
+        $this->checkpoint = new Checkpoint(self::NAME, null, $this->cache);
         $this->generator  = new MessageGenerator($schedule, self::NAME, $clock, $this->checkpoint);
     }
 
@@ -75,29 +79,41 @@ final class Scheduler
             }
 
             $started = false;
-            $index   = PHP_INT_MAX;
-            $time    = null;
+            $failure = null;
             foreach ($this->generator->getMessages() as $task) {
                 if ($shouldStop instanceof Closure && $shouldStop()) {
-                    // Leaving the loop marks this task as done, so keep the position before it to put it back.
-                    $time  = $this->checkpoint->time();
-                    $index = $this->checkpoint->index();
+                    // Leaving the loop would save this task as done; held, it and the ones after it stay due.
+                    $this->cache->held = true;
 
                     break;
                 }
 
                 // The generator is typed as yielding objects; only tasks go in.
                 if ($task instanceof Task) {
-                    $this->runner->start($task);
-                    $started = true;
+                    try {
+                        $this->runner->start($task);
+                        $started = true;
+                    } catch (LockExceptionInterface $failure) {
+                        // As when stopping.
+                        $this->cache->held = true;
+
+                        break;
+                    }
                 }
             }
 
-            if ($started || $time instanceof DateTimeImmutable) {
+            // The generator is gone with the loop, and its save with it.
+            $left              = $this->cache->held;
+            $this->cache->held = false;
+
+            if ($started && ! $left) {
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a
-                // finished run through again, so mark every position as done unless some are left.
-                // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
-                $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
+                // finished run through again, so mark every position as done.
+                $this->checkpoint->save($this->checkpoint->time(), PHP_INT_MAX);
+            }
+
+            if ($failure instanceof LockExceptionInterface) {
+                throw $failure;
             }
         } catch (LockExceptionInterface|SchedulerExceptionInterface $exception) {
             throw new SchedulerException($exception->getMessage(), 0, $exception);
@@ -106,7 +122,12 @@ final class Scheduler
 
     public function release(): void
     {
-        $this->lock->release();
+        try {
+            $this->lock->release();
+        } catch (LockReleasingException) {
+            // Must not stop the caller from waiting for its tasks.
+            $this->logger->warning('The checkpoint lock could not be released');
+        }
     }
 
     public function poll(): bool

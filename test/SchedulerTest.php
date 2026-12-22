@@ -45,7 +45,8 @@ final class SchedulerTest extends TestCase
         $locks                 = new LockFactory($store);
         $logger                = new CountingLogger();
         $runner                = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], $locks, new NullLogger(), new BufferedOutput());
-        $scheduler             = new Scheduler([], new DateTimeZone('UTC'), $runner, new ArrayAdapter(), $locks->createLock('release-test'), new MockClock(), $logger);
+        $lock                  = $locks->createLock('release-test');
+        $scheduler             = new Scheduler([], new DateTimeZone('UTC'), $runner, new ArrayAdapter(), $lock, new MockClock(), $logger);
 
         $scheduler->release();
 

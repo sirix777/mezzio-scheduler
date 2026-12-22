@@ -31,11 +31,12 @@ use Symfony\Component\Lock\Store\FlockStore;
 use function array_combine;
 use function array_filter;
 use function array_keys;
+use function array_unique;
+use function array_values;
 use function chmod;
 use function count;
 use function file_put_contents;
 use function glob;
-use function max;
 use function mkdir;
 use function posix_geteuid;
 use function putenv;
@@ -753,8 +754,7 @@ final class SchedulerFactoryTest extends TestCase
         $scheduler->release();
         $scheduler->wait();
 
-        self::assertNotEmpty($store->refreshes);
-        self::assertSame(300.0, max($store->refreshes));
+        self::assertSame([300.0], array_values(array_unique($store->refreshes)));
     }
 
     /**

@@ -43,12 +43,13 @@ final class TaskRunner
         private readonly LockFactory $lockFactory,
         private readonly LoggerInterface $logger,
         private readonly OutputInterface $output,
+        private readonly string $lockPrefix = 'task.',
     ) {}
 
     public function start(Task $task): void
     {
         $begin = microtime(true);
-        $lock  = $this->lockFactory->createLock('task.' . $task->name, null);
+        $lock  = $this->lockFactory->createLock($this->lockPrefix . $task->name, null);
 
         try {
             if (! $lock->acquire()) {

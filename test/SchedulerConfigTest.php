@@ -445,6 +445,60 @@ final class SchedulerConfigTest extends TestCase
         ]))->tasks();
     }
 
+    public function testThePrefixIsEmptyByDefault(): void
+    {
+        $config = new SchedulerConfig([]);
+
+        self::assertSame('', $config->prefix());
+        self::assertNull($config->redisClient());
+        self::assertSame('schedule', $config->prefixed('schedule'));
+    }
+
+    public function testItPrefixesNames(): void
+    {
+        $config = new SchedulerConfig([
+            'scheduler' => [
+                'prefix'       => 'app',
+                'redis_client' => 'redis',
+            ],
+        ]);
+
+        self::assertSame('app.task.a:b', $config->prefixed('task.a:b'));
+        self::assertSame('redis', $config->redisClient());
+    }
+
+    public function testItRejectsAnInvalidPrefix(): void
+    {
+        foreach (['app:prod', 'a b', "app\n", 5, null] as $prefix) {
+            try {
+                (new SchedulerConfig([
+                    'scheduler' => [
+                        'prefix' => $prefix,
+                    ],
+                ]))->prefix();
+                self::fail('Expected an exception.');
+            } catch (SchedulerException $exception) {
+                self::assertStringContainsString('scheduler.prefix', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testItRejectsAnInvalidRedisClient(): void
+    {
+        foreach (['', 5] as $client) {
+            try {
+                (new SchedulerConfig([
+                    'scheduler' => [
+                        'redis_client' => $client,
+                    ],
+                ]))->redisClient();
+                self::fail('Expected an exception.');
+            } catch (SchedulerException $exception) {
+                self::assertStringContainsString('scheduler.redis_client', $exception->getMessage());
+            }
+        }
+    }
+
     /**
      * @param array<string, string> $commands
      * @param array<string, mixed>  $scheduler

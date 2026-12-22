@@ -15,6 +15,7 @@ use Sirix\Mezzio\Scheduler\Command\RunCommand;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
@@ -221,20 +222,23 @@ final class RunCommandTest extends TestCase
             ];
         }
 
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'state_dir' => $this->dir,
+                'timezone'  => $timezone,
+                'tasks'     => $entries,
+            ],
+            'laminas-cli' => [
+                'commands' => array_combine(array_keys($tasks), array_keys($tasks)),
+            ],
+        ]);
+
         return new SchedulerFactory(
-            new SchedulerConfig([
-                'scheduler'   => [
-                    'state_dir' => $this->dir,
-                    'timezone'  => $timezone,
-                    'tasks'     => $entries,
-                ],
-                'laminas-cli' => [
-                    'commands' => array_combine(array_keys($tasks), array_keys($tasks)),
-                ],
-            ]),
+            $config,
             $logger,
             $this->clock,
             [PHP_BINARY, __DIR__ . '/../Fixture/console.php'],
+            static fn (): FilesystemStorage => new FilesystemStorage($config),
         );
     }
 }

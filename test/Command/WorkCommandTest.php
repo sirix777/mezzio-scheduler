@@ -19,6 +19,7 @@ use Sirix\Mezzio\Scheduler\Command\WorkCommand;
 use Sirix\Mezzio\Scheduler\Scheduler;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
 use Sirix\Mezzio\Scheduler\Task;
 use Sirix\Mezzio\Scheduler\TaskRunner;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
@@ -216,26 +217,29 @@ final class WorkCommandTest extends TestCase
 
     private function factory(?LoggerInterface $logger, string $mode = 'term-parent'): SchedulerFactory
     {
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'state_dir' => $this->dir,
+                'tasks'     => [
+                    'term-parent' => [
+                        'every'     => 1,
+                        'arguments' => [$mode, $this->dir . '-marker'],
+                    ],
+                ],
+            ],
+            'laminas-cli' => [
+                'commands' => [
+                    'term-parent' => 'term-parent',
+                ],
+            ],
+        ]);
+
         return new SchedulerFactory(
-            new SchedulerConfig([
-                'scheduler'   => [
-                    'state_dir' => $this->dir,
-                    'tasks'     => [
-                        'term-parent' => [
-                            'every'     => 1,
-                            'arguments' => [$mode, $this->dir . '-marker'],
-                        ],
-                    ],
-                ],
-                'laminas-cli' => [
-                    'commands' => [
-                        'term-parent' => 'term-parent',
-                    ],
-                ],
-            ]),
+            $config,
             $logger,
             new Clock(),
             [PHP_BINARY, __DIR__ . '/../Fixture/console.php'],
+            static fn (): FilesystemStorage => new FilesystemStorage($config),
         );
     }
 }

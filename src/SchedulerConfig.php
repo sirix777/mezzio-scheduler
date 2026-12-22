@@ -31,6 +31,7 @@ use function in_array;
 use function is_array;
 use function is_int;
 use function is_string;
+use function preg_match;
 use function sprintf;
 
 /**
@@ -38,7 +39,7 @@ use function sprintf;
  */
 final readonly class SchedulerConfig
 {
-    private const array SCHEDULER_KEYS = ['state_dir', 'timezone', 'tasks'];
+    private const array SCHEDULER_KEYS = ['state_dir', 'timezone', 'tasks', 'prefix', 'redis_client'];
     private const array TASK_KEYS      = ['cron', 'every', 'arguments'];
 
     /**
@@ -119,6 +120,44 @@ final readonly class SchedulerConfig
         } catch (DateInvalidTimeZoneException $exception) {
             throw new SchedulerException(sprintf('Config "scheduler.timezone" is invalid: %s', $exception->getMessage()), 0, $exception);
         }
+    }
+
+    public function prefix(): string
+    {
+        $prefix = ($this->section() + [
+            'prefix' => '',
+        ])['prefix'];
+        if (! is_string($prefix) || 1 !== preg_match('/\A[A-Za-z0-9_.-]*\z/', $prefix)) {
+            throw new SchedulerException('Config "scheduler.prefix" must be a string of letters, digits, "_", "." and "-".');
+        }
+
+        return $prefix;
+    }
+
+    public function redisClient(): ?string
+    {
+        $section = $this->section();
+        if (! array_key_exists('redis_client', $section)) {
+            return null;
+        }
+
+        if (! is_string($section['redis_client']) || '' === $section['redis_client']) {
+            throw new SchedulerException('Config "scheduler.redis_client" must be a service name.');
+        }
+
+        return $section['redis_client'];
+    }
+
+    /**
+     * @param non-empty-string $name
+     *
+     * @return non-empty-string the name of a lock or cache namespace of this application
+     */
+    public function prefixed(string $name): string
+    {
+        $prefix = $this->prefix();
+
+        return '' === $prefix ? $name : $prefix . '.' . $name;
     }
 
     /**

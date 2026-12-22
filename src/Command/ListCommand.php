@@ -35,6 +35,8 @@ final class ListCommand extends Command
         $tasks    = $this->config->tasks();
         $timezone = $this->config->timezone();
         $this->config->stateDir();
+        $this->config->prefix();
+        $this->config->redisClient();
 
         if ([] === $tasks) {
             $output->writeln('No scheduled tasks.');

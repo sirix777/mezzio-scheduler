@@ -15,9 +15,12 @@ use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\Scheduler;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
+use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
 
 use function array_combine;
 use function array_filter;
@@ -493,26 +496,28 @@ final class SchedulerFactoryTest extends TestCase
     public function testItFallsBackToTheConsoleLogger(): void
     {
         $output  = new BufferedOutput();
+        $config  = new SchedulerConfig([
+            'scheduler'   => [
+                'state_dir' => $this->dir,
+                'tasks'     => [
+                    't' => [
+                        'cron'      => '* * * * *',
+                        'arguments' => ['fail'],
+                    ],
+                ],
+            ],
+            'laminas-cli' => [
+                'commands' => [
+                    't' => 't',
+                ],
+            ],
+        ]);
         $factory = new SchedulerFactory(
-            new SchedulerConfig([
-                'scheduler'   => [
-                    'state_dir' => $this->dir,
-                    'tasks'     => [
-                        't' => [
-                            'cron'      => '* * * * *',
-                            'arguments' => ['fail'],
-                        ],
-                    ],
-                ],
-                'laminas-cli' => [
-                    'commands' => [
-                        't' => 't',
-                    ],
-                ],
-            ]),
+            $config,
             null,
             $this->clock,
             [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
+            static fn (): FilesystemStorage => new FilesystemStorage($config),
         );
         $factory->create($output)->startDue();
         $this->clock->modify('10:01:01');
@@ -525,10 +530,74 @@ final class SchedulerFactoryTest extends TestCase
         self::assertStringContainsString('Scheduled task t failed', $output->fetch());
     }
 
+    public function testItKeepsTheLockNamesOfTheFirstRelease(): void
+    {
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ]);
+        $this->call($factory);
+        $locks = new LockFactory(new FlockStore($this->dir));
+
+        $task = $locks->createLock('task.t');
+        self::assertTrue($task->acquire());
+        $this->clock->modify('10:01:01');
+        self::assertSame(0, $this->call($factory));
+        self::assertSame(1, $this->skipped());
+        $task->release();
+
+        $schedule = $locks->createLock('schedule');
+        self::assertTrue($schedule->acquire());
+        $this->clock->modify('10:02:01');
+        self::assertSame(0, $this->call($factory));
+    }
+
+    public function testItPrefixesTheLockNames(): void
+    {
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ], prefix: 'app');
+        $this->call($factory);
+        $locks = new LockFactory(new FlockStore($this->dir));
+
+        $other = $locks->createLock('task.t');
+        self::assertTrue($other->acquire());
+        $this->clock->modify('10:01:01');
+        self::assertSame(1, $this->call($factory));
+
+        $own = $locks->createLock('app.task.t');
+        self::assertTrue($own->acquire());
+        $this->clock->modify('10:02:01');
+        self::assertSame(0, $this->call($factory));
+    }
+
+    public function testItDoesNotBuildTheStorageForAnInvalidConfig(): void
+    {
+        $factory = new SchedulerFactory(
+            new SchedulerConfig([
+                'scheduler' => [
+                    'timezone' => 'Mars/Base',
+                ],
+            ]),
+            null,
+            $this->clock,
+            [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
+            static fn () => self::fail('The storage must not be built.'),
+        );
+
+        $this->expectException(SchedulerException::class);
+        $factory->create(new BufferedOutput());
+    }
+
     /**
      * @param array<string, array<string, mixed>> $tasks
      */
-    private function factory(array $tasks, string $timezone = 'UTC'): SchedulerFactory
+    private function factory(array $tasks, string $timezone = 'UTC', string $prefix = ''): SchedulerFactory
     {
         $logger = new class($this->logs, $this->onStarted) extends AbstractLogger {
             /** @param list<array{string, string}> $logs */
@@ -544,20 +613,24 @@ final class SchedulerFactoryTest extends TestCase
             }
         };
 
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'state_dir' => $this->dir,
+                'timezone'  => $timezone,
+                'prefix'    => $prefix,
+                'tasks'     => $tasks,
+            ],
+            'laminas-cli' => [
+                'commands' => array_combine(array_keys($tasks), array_keys($tasks)),
+            ],
+        ]);
+
         return new SchedulerFactory(
-            new SchedulerConfig([
-                'scheduler'   => [
-                    'state_dir' => $this->dir,
-                    'timezone'  => $timezone,
-                    'tasks'     => $tasks,
-                ],
-                'laminas-cli' => [
-                    'commands' => array_combine(array_keys($tasks), array_keys($tasks)),
-                ],
-            ]),
+            $config,
             $logger,
             $this->clock,
             [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
+            static fn (): FilesystemStorage => new FilesystemStorage($config),
         );
     }
 

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Sirix\Mezzio\Scheduler;
 
+use Psr\Cache\CacheItemPoolInterface;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
-use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Contracts\Cache\CacheInterface;
 
 use function sprintf;
@@ -18,7 +18,7 @@ use function sprintf;
  */
 final readonly class StateCache implements CacheInterface
 {
-    public function __construct(private FilesystemAdapter $adapter, private string $stateDir) {}
+    public function __construct(private CacheInterface&CacheItemPoolInterface $pool, private string $storage) {}
 
     /**
      * @param null|array<string, mixed> $metadata
@@ -27,11 +27,11 @@ final readonly class StateCache implements CacheInterface
      */
     public function get(string $key, callable $callback, ?float $beta = null, ?array &$metadata = null): mixed
     {
-        $value = $this->adapter->get($key, $callback, $beta, $metadata);
+        $value = $this->pool->get($key, $callback, $beta, $metadata);
 
         // Saving what was just read proves the state is writable before the scheduler starts anything.
-        if (! $this->adapter->save($this->adapter->getItem($key)->set($value))) {
-            throw new SchedulerException(sprintf('Scheduler state cannot be saved in "%s".', $this->stateDir));
+        if (! $this->pool->save($this->pool->getItem($key)->set($value))) {
+            throw new SchedulerException(sprintf('Scheduler state cannot be saved in "%s".', $this->storage));
         }
 
         return $value;
@@ -39,6 +39,6 @@ final readonly class StateCache implements CacheInterface
 
     public function delete(string $key): bool
     {
-        return $this->adapter->delete($key);
+        return $this->pool->delete($key);
     }
 }

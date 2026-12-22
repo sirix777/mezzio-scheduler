@@ -6,9 +6,9 @@ namespace Sirix\Mezzio\Scheduler;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Psr\Cache\CacheItemInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Contracts\Cache\CacheInterface;
-use Symfony\Contracts\Cache\ItemInterface;
 
 use function array_walk;
 use function is_array;
@@ -37,8 +37,8 @@ final class CheckpointCache implements CacheInterface
      */
     public function get(string $key, callable $callback, ?float $beta = null, ?array &$metadata = null): mixed
     {
-        $inUtc = static function(ItemInterface $item, bool &$save) use ($callback): mixed {
-            $state = $callback($item, $save);
+        $inUtc = static function(CacheItemInterface $item, bool &$save) use ($callback): mixed {
+            $state = self::call($callback, $item, $save);
 
             // The state of a checkpoint is a list of times and a position.
             if (is_array($state)) {
@@ -59,5 +59,14 @@ final class CheckpointCache implements CacheInterface
     public function delete(string $key): bool
     {
         return $this->cache->delete($key);
+    }
+
+    /**
+     * Symfony's docblock names its own item, but a custom cache may pass any PSR-6 one, as the checkpoint's callback
+     * accepts.
+     */
+    private static function call(callable $callback, CacheItemInterface $item, bool &$save): mixed
+    {
+        return $callback($item, $save);
     }
 }

@@ -7,8 +7,10 @@ namespace SirixTest\Mezzio\Scheduler;
 use DateTimeImmutable;
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemInterface;
 use Sirix\Mezzio\Scheduler\CheckpointCache;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Contracts\Cache\CacheInterface;
 
 final class CheckpointCacheTest extends TestCase
 {
@@ -43,5 +45,34 @@ final class CheckpointCacheTest extends TestCase
         self::assertSame('UTC', $stored->getTimezone()->getName());
         self::assertEquals($time, $stored);
         self::assertSame(3, $index);
+    }
+
+    public function testItAcceptsACacheThatPassesAPlainPsrItem(): void
+    {
+        // The contract of CacheInterface promises no more than a PSR-6 item.
+        $pool = new class($this->createStub(CacheItemInterface::class)) implements CacheInterface {
+            public function __construct(private readonly CacheItemInterface $item) {}
+
+            /** @param null|array<string, mixed> $metadata */
+            public function get(string $key, callable $callback, ?float $beta = null, ?array &$metadata = null): mixed
+            {
+                // Through a plain callable: the docblock of the contract names Symfony's item.
+                return $this->call($callback);
+            }
+
+            private function call(callable $callback): mixed
+            {
+                $save = true;
+
+                return $callback($this->item, $save);
+            }
+
+            public function delete(string $key): bool
+            {
+                return true;
+            }
+        };
+
+        self::assertSame([1], (new CheckpointCache($pool))->get('k', static fn (): array => [1]));
     }
 }

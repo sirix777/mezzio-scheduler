@@ -188,6 +188,30 @@ final class TaskRunnerTest extends TestCase
         $runner->wait();
     }
 
+    public function testItDoesNotStartATaskItIsRunningWhenTheStoreLostTheLock(): void
+    {
+        // Grants every lock, like a shared store that was flushed.
+        $store = new class implements PersistingStoreInterface {
+            public function save(Key $key): void {}
+
+            public function delete(Key $key): void {}
+
+            public function exists(Key $key): bool
+            {
+                return false;
+            }
+
+            public function putOffExpiration(Key $key, float $ttl): void {}
+        };
+        $runner = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], new LockFactory($store), $this->logger(), $this->output);
+        $runner->start($this->task('sleep', [$this->dir . '/slept']));
+        $runner->start($this->task('sleep', [$this->dir . '/slept']));
+
+        self::assertCount(1, $this->messages('info', 'started'));
+        self::assertCount(1, $this->messages('warning', 'skipped'));
+        $runner->wait();
+    }
+
     public function testItPassesArgumentsUnchanged(): void
     {
         $arguments = ['a b', '$HOME', ';ls', "it's", ''];

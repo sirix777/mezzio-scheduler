@@ -17,6 +17,8 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Process\Process;
 use Throwable;
 
+use function array_map;
+use function in_array;
 use function microtime;
 use function round;
 use function usleep;
@@ -60,7 +62,8 @@ final class TaskRunner
         $lock  = $this->lockFactory->createLock($this->lockPrefix . $task->name, $this->lockTtl, false);
 
         try {
-            if (! $lock->acquire()) {
+            // The own list too: a flushed shared store grants a lock that this process still counts on.
+            if (in_array($task->name, array_map(static fn (array $run): string => $run[0]->name, $this->running), true) || ! $lock->acquire()) {
                 $this->logger->warning('Scheduled task {task} skipped, still running', [
                     'task' => $task->name,
                 ]);

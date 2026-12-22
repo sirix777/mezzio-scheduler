@@ -29,8 +29,11 @@ final class RunCommand extends Command
             $scheduler->startDue();
         } finally {
             // Children that did start must finish even when starting the rest failed.
-            $scheduler->release();
-            $scheduler->wait();
+            try {
+                $scheduler->release();
+            } finally {
+                $scheduler->wait();
+            }
         }
 
         return $scheduler->hasFailures() ? Command::FAILURE : Command::SUCCESS;

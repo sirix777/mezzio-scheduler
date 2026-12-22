@@ -7,6 +7,7 @@ namespace SirixTest\Mezzio\Scheduler\Command;
 use const PHP_BINARY;
 
 use Closure;
+use Exception;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
@@ -16,8 +17,11 @@ use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
 use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
 use SirixTest\Mezzio\Scheduler\TemporaryDirectory;
+use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
 use Stringable;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -26,9 +30,12 @@ use Symfony\Component\Lock\Store\FlockStore;
 
 use function array_combine;
 use function array_keys;
+use function basename;
 use function file_get_contents;
 use function pcntl_alarm;
 use function str_contains;
+use function sys_get_temp_dir;
+use function unlink;
 
 final class RunCommandTest extends TestCase
 {
@@ -152,6 +159,69 @@ final class RunCommandTest extends TestCase
 
         self::assertSame('schedule:run', $command->getName());
         self::assertNotSame('', $command->getDescription());
+    }
+
+    public function testItWaitsForTasksWhenAFailedReleaseCannotBeLogged(): void
+    {
+        $storage = new class(new FaultyStore(sys_get_temp_dir())) implements StorageInterface {
+            private readonly ArrayAdapter $cache;
+
+            public function __construct(public readonly FaultyStore $store)
+            {
+                $this->cache = new ArrayAdapter();
+            }
+
+            public function lockStore(): FaultyStore
+            {
+                return $this->store;
+            }
+
+            public function cache(): ArrayAdapter
+            {
+                return $this->cache;
+            }
+        };
+        $marker = $this->dir . '-release-marker';
+        $logger = $this->logger(static function(string $message): void {
+            if (str_contains($message, 'checkpoint lock could not')) {
+                throw new RuntimeException('logger down');
+            }
+        });
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'prefix' => basename($this->dir),
+                'tasks'  => [
+                    't' => [
+                        'cron'      => '* * * * *',
+                        'arguments' => ['sleep', $marker],
+                    ],
+                ],
+            ],
+            'laminas-cli' => [
+                'commands' => [
+                    't' => 't',
+                ],
+            ],
+        ]);
+        $command = new RunCommand(new SchedulerFactory(
+            $config,
+            $logger,
+            $this->clock,
+            [PHP_BINARY, __DIR__ . '/../Fixture/console.php'],
+            static fn (): StorageInterface => $storage,
+        ));
+        (new CommandTester($command))->execute([]);
+        $this->clock->modify('+1 minute');
+        $storage->store->releaseFailure = new Exception('store down');
+
+        try {
+            (new CommandTester($command))->execute([]);
+            self::fail('Expected the logger to throw.');
+        } catch (RuntimeException) {
+            self::assertFileExists($marker);
+        } finally {
+            @unlink($marker);
+        }
     }
 
     /**

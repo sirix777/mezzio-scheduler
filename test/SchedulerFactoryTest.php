@@ -706,6 +706,17 @@ final class SchedulerFactoryTest extends TestCase
         yield 'only the first write succeeds' => [2];
     }
 
+    public function testItStoresTheCheckpointInUtcFromTheFirstWrite(): void
+    {
+        [$factory, $cache] = $this->stoppedInTheRepeatedHour();
+        // The stop writes nothing again, so this is what the generator stored.
+        $state = $cache->getItem('scheduler')->get();
+
+        self::assertSame('UTC', $state[0]->getTimezone()->getName());
+        self::assertSame('UTC', $state[2]->getTimezone()->getName());
+        self::assertSame(2, $this->call($factory));
+    }
+
     public function testItFailsWhenTheLastSaveAfterAFullPassFails(): void
     {
         [$factory, , $cache] = $this->faultyFactory();
@@ -744,6 +755,45 @@ final class SchedulerFactoryTest extends TestCase
 
         self::assertNotEmpty($store->refreshes);
         self::assertSame(300.0, max($store->refreshes));
+    }
+
+    /**
+     * The first 02:30 of the day that Berlin repeats the hour, stopped after the first of three tasks, with a cache that
+     * stores nothing more.
+     *
+     * @return array{SchedulerFactory, FaultyCache}
+     */
+    private function stoppedInTheRepeatedHour(): array
+    {
+        $this->clock->modify('2026-10-25 00:00:01');
+        $cache = new FaultyCache('scheduler', 0, $this->dir);
+        $task  = [
+            'cron'      => '30 * * * *',
+            'arguments' => ['ok'],
+        ];
+        $factory = $this->factory([
+            'a' => $task,
+            'b' => $task,
+            'c' => $task,
+        ], 'Europe/Berlin', store: new FaultyStore($this->dir), cache: $cache);
+        $this->call($factory);
+        $this->clock->modify('2026-10-25 00:30:01');
+        $scheduler = $factory->create(new BufferedOutput());
+
+        $scheduler->startDue(function() use ($cache): bool {
+            if (1 !== $this->started()) {
+                return false;
+            }
+
+            $cache->writesLeft = 0;
+
+            return true;
+        });
+        $scheduler->release();
+        $scheduler->wait();
+        $cache->writesLeft = null;
+
+        return [$factory, $cache];
     }
 
     /**

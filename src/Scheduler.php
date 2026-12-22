@@ -7,7 +7,6 @@ namespace Sirix\Mezzio\Scheduler;
 use const PHP_INT_MAX;
 
 use Closure;
-use DateTimeImmutable;
 use DateTimeZone;
 use Psr\Log\LoggerInterface;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
@@ -33,7 +32,7 @@ final class Scheduler
 
     private readonly Checkpoint $checkpoint;
 
-    private readonly HoldableCache $cache;
+    private readonly CheckpointCache $cache;
 
     private readonly bool $hasTasks;
 
@@ -60,7 +59,7 @@ final class Scheduler
         }
 
         $this->hasTasks   = [] !== $tasks;
-        $this->cache      = new HoldableCache($cache);
+        $this->cache      = new CheckpointCache($cache);
         // The lock stays here: Symfony would extend it until the next due time, and a standby would wait that long.
         $this->checkpoint = new Checkpoint(self::NAME, null, $this->cache);
         $this->generator  = new MessageGenerator($schedule, self::NAME, $clock, $this->checkpoint);
@@ -80,14 +79,11 @@ final class Scheduler
             }
 
             $started = false;
-            $index   = PHP_INT_MAX;
-            $time    = null;
             $failure = null;
             foreach ($this->generator->getMessages() as $task) {
                 if ($shouldStop instanceof Closure && $shouldStop()) {
-                    $this->cache->held      = true;
-                    $time                   = $this->checkpoint->time();
-                    $index                  = $this->checkpoint->index();
+                    // Leaving the loop would save this task as done; held, it and the ones after it stay due.
+                    $this->cache->held = true;
 
                     break;
                 }
@@ -98,10 +94,8 @@ final class Scheduler
                         $this->runner->start($task);
                         $started = true;
                     } catch (LockExceptionInterface $failure) {
-                        // As when stopping: this task and the ones after it stay due.
-                        $this->cache->held      = true;
-                        $time                   = $this->checkpoint->time();
-                        $index                  = $this->checkpoint->index();
+                        // As when stopping.
+                        $this->cache->held = true;
 
                         break;
                     }
@@ -109,22 +103,13 @@ final class Scheduler
             }
 
             // The generator is gone with the loop, and its save with it.
+            $left              = $this->cache->held;
             $this->cache->held = false;
 
-            if ($started || $time instanceof DateTimeImmutable) {
+            if ($started && ! $left) {
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a
-                // finished run through again, so mark every position as done unless some are left.
-                // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
-                try {
-                    $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
-                } catch (SchedulerException|SchedulerExceptionInterface $exception) {
-                    // With tasks left, the position is already stored and this write only puts it in UTC.
-                    if (! $time instanceof DateTimeImmutable) {
-                        throw $exception;
-                    }
-
-                    $this->logger->warning('The checkpoint could not be saved again in UTC');
-                }
+                // finished run through again, so mark every position as done.
+                $this->checkpoint->save($this->checkpoint->time(), PHP_INT_MAX);
             }
 
             if ($failure instanceof LockExceptionInterface) {

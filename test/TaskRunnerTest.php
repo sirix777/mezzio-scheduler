@@ -373,6 +373,24 @@ final class TaskRunnerTest extends TestCase
         }
     }
 
+    public function testALoggerThatThrowsDoesNotHideTheLockFailure(): void
+    {
+        $store                 = new FaultyStore($this->dir . '/locks');
+        $store->saveFailure    = static fn (): Exception => new Exception('store down');
+        $store->releaseFailure = new Exception('store down');
+        $logger                = new class extends AbstractLogger {
+            /** @param array<string, mixed> $context */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                throw new RuntimeException('logger down');
+            }
+        };
+        $runner = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], new LockFactory($store), $logger, $this->output);
+
+        $this->expectException(LockAcquiringException::class);
+        $runner->start($this->task('ok'));
+    }
+
     private function refreshingRunner(FaultyStore $store): TaskRunner
     {
         return new TaskRunner(

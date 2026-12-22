@@ -33,6 +33,8 @@ final class Scheduler
 
     private readonly Checkpoint $checkpoint;
 
+    private readonly HoldableCache $cache;
+
     private readonly bool $hasTasks;
 
     private bool $warned = false;
@@ -57,9 +59,10 @@ final class Scheduler
                 : RecurringMessage::every((int) $task->every, $task));
         }
 
-        $this->hasTasks = [] !== $tasks;
+        $this->hasTasks   = [] !== $tasks;
+        $this->cache      = new HoldableCache($cache);
         // The lock stays here: Symfony would extend it until the next due time, and a standby would wait that long.
-        $this->checkpoint = new Checkpoint(self::NAME, null, $cache);
+        $this->checkpoint = new Checkpoint(self::NAME, null, $this->cache);
         $this->generator  = new MessageGenerator($schedule, self::NAME, $clock, $this->checkpoint);
     }
 
@@ -82,9 +85,9 @@ final class Scheduler
             $failure = null;
             foreach ($this->generator->getMessages() as $task) {
                 if ($shouldStop instanceof Closure && $shouldStop()) {
-                    // Leaving the loop marks this task as done, so keep the position before it to put it back.
-                    $time  = $this->checkpoint->time();
-                    $index = $this->checkpoint->index();
+                    $this->cache->held      = true;
+                    $time                   = $this->checkpoint->time();
+                    $index                  = $this->checkpoint->index();
 
                     break;
                 }
@@ -96,13 +99,17 @@ final class Scheduler
                         $started = true;
                     } catch (LockExceptionInterface $failure) {
                         // As when stopping: this task and the ones after it stay due.
-                        $time  = $this->checkpoint->time();
-                        $index = $this->checkpoint->index();
+                        $this->cache->held      = true;
+                        $time                   = $this->checkpoint->time();
+                        $index                  = $this->checkpoint->index();
 
                         break;
                     }
                 }
             }
+
+            // The generator is gone with the loop, and its save with it.
+            $this->cache->held = false;
 
             if ($started || $time instanceof DateTimeImmutable) {
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a

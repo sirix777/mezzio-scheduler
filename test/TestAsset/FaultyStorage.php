@@ -13,7 +13,7 @@ use Symfony\Component\Cache\Adapter\FilesystemAdapter;
  */
 final readonly class FaultyStorage implements StorageInterface
 {
-    public function __construct(private FaultyStore $store, private FilesystemStorage $storage) {}
+    public function __construct(private FaultyStore $store, private FilesystemStorage $storage, private ?FaultyCache $cache = null) {}
 
     public function lockStore(): FaultyStore
     {
@@ -22,6 +22,6 @@ final readonly class FaultyStorage implements StorageInterface
 
     public function cache(): FilesystemAdapter
     {
-        return $this->storage->cache();
+        return $this->cache ?? $this->storage->cache();
     }
 }

@@ -18,6 +18,7 @@ use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
 use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
 use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
+use SirixTest\Mezzio\Scheduler\TestAsset\FaultyCache;
 use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStorage;
 use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
 use Stringable;
@@ -40,7 +41,6 @@ use function posix_geteuid;
 use function putenv;
 use function str_contains;
 use function str_ends_with;
-use function sys_get_temp_dir;
 use function unlink;
 
 final class SchedulerFactoryTest extends TestCase
@@ -639,9 +639,77 @@ final class SchedulerFactoryTest extends TestCase
         self::assertSame(0, $this->call($factory));
     }
 
+    /**
+     * One write of the checkpoint takes two writes of the cache.
+     */
+    #[DataProvider('provideWritesLeft')]
+    public function testItKeepsTheRunWhenTheCheckpointFailsAfterALockFailure(int $writesLeft): void
+    {
+        [$factory, $store, $cache] = $this->faultyFactory();
+        $store->saveFailure        = static function(Key $key) use ($cache, $writesLeft): ?Exception {
+            if (! str_ends_with((string) $key, 'task.b')) {
+                return null;
+            }
+
+            $cache->writesLeft = $writesLeft;
+
+            return new Exception('store down');
+        };
+        $scheduler = $factory->create(new BufferedOutput());
+
+        try {
+            $scheduler->startDue();
+            self::fail('Expected an exception.');
+        } catch (SchedulerException) {
+        } finally {
+            $scheduler->release();
+            $scheduler->wait();
+        }
+
+        $store->saveFailure = null;
+        $cache->writesLeft  = null;
+        self::assertSame(2, $this->call($factory));
+    }
+
+    #[DataProvider('provideWritesLeft')]
+    public function testItKeepsTheRunWhenTheCheckpointFailsWhileStopping(int $writesLeft): void
+    {
+        [$factory, , $cache] = $this->faultyFactory();
+        $scheduler           = $factory->create(new BufferedOutput());
+
+        try {
+            $scheduler->startDue(function() use ($cache, $writesLeft): bool {
+                if (1 !== $this->started()) {
+                    return false;
+                }
+
+                $cache->writesLeft = $writesLeft;
+
+                return true;
+            });
+        } catch (SchedulerException) {
+        } finally {
+            $scheduler->release();
+            $scheduler->wait();
+        }
+
+        $cache->writesLeft = null;
+        self::assertSame(2, $this->call($factory));
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function provideWritesLeft(): iterable
+    {
+        yield 'every write fails' => [0];
+
+        yield 'only the first write succeeds' => [2];
+    }
+
     public function testTheCheckpointLockNeverOutlivesItsTtl(): void
     {
-        $store   = new FaultyStore(sys_get_temp_dir());
+        $store   = new FaultyStore($this->dir);
         $factory = $this->factory([
             't' => [
                 'cron'      => '0 3 * * *',
@@ -660,10 +728,39 @@ final class SchedulerFactoryTest extends TestCase
     }
 
     /**
+     * Three tasks that are due, after a first call that recorded the starting point.
+     *
+     * @return array{SchedulerFactory, FaultyStore, FaultyCache}
+     */
+    private function faultyFactory(): array
+    {
+        $store = new FaultyStore($this->dir);
+        $cache = new FaultyCache('scheduler', 0, $this->dir);
+        $task  = [
+            'cron'      => '* * * * *',
+            'arguments' => ['ok'],
+        ];
+        $factory = $this->factory([
+            'a' => $task,
+            'b' => $task,
+            'c' => $task,
+        ], store: $store, cache: $cache);
+        $this->call($factory);
+        $this->clock->modify('10:01:01');
+
+        return [$factory, $store, $cache];
+    }
+
+    /**
      * @param array<string, array<string, mixed>> $tasks
      */
-    private function factory(array $tasks, string $timezone = 'UTC', string $prefix = '', ?FaultyStore $store = null): SchedulerFactory
-    {
+    private function factory(
+        array $tasks,
+        string $timezone = 'UTC',
+        string $prefix = '',
+        ?FaultyStore $store = null,
+        ?FaultyCache $cache = null
+    ): SchedulerFactory {
         $logger = new class($this->logs, $this->onStarted) extends AbstractLogger {
             /** @param list<array{string, string}> $logs */
             public function __construct(private array &$logs, private ?Closure &$onStarted) {}
@@ -696,7 +793,7 @@ final class SchedulerFactoryTest extends TestCase
             $this->clock,
             [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
             static fn (): StorageInterface => $store instanceof FaultyStore
-                ? new FaultyStorage($store, new FilesystemStorage($config))
+                ? new FaultyStorage($store, new FilesystemStorage($config), $cache)
                 : new FilesystemStorage($config),
         );
     }

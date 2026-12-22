@@ -67,7 +67,11 @@ final class TaskRunner
             $skip = in_array($task->name, array_map(static fn (array $run): string => $run[0]->name, $this->running), true) || ! $lock->acquire();
         } catch (LockExceptionInterface $exception) {
             // The store failed, not the task: the caller must keep this run for later.
-            $this->release($task, $lock);
+            try {
+                $this->release($task, $lock);
+            } catch (Throwable) {
+                // Only the logger can throw here, and the caller needs the lock failure to keep the run.
+            }
 
             throw $exception;
         }

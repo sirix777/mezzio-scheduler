@@ -36,10 +36,13 @@
         "ext-posix": "*",
         "bamarni/composer-bin-plugin": "^1.8",
         "laminas/laminas-servicemanager": "^4.6",
-        "phpunit/phpunit": "^12.5"
+        "phpunit/phpunit": "^12.5",
+        "predis/predis": "^2.3 || ^3.0"
     },
     "suggest": {
-        "ext-pcntl": "Lets schedule:work stop gracefully on signals"
+        "ext-pcntl": "Lets schedule:work stop gracefully on signals",
+        "ext-redis": "A Redis client for RedisStorage",
+        "predis/predis": "A Redis client for RedisStorage"
     },
     "autoload": {
         "psr-4": {

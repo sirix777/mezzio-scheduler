@@ -17,6 +17,13 @@ env:
 jobs:
     qa:
         runs-on: ubuntu-latest
+        services:
+            redis:
+                image: redis:7
+                ports: ["6379:6379"]
+                options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+        env:
+            REDIS_URL: tcp://127.0.0.1:6379
         strategy:
             fail-fast: false
             matrix:
@@ -29,6 +36,7 @@ jobs:
               uses: shivammathur/setup-php@v2
               with:
                   php-version: ${{ matrix.php-version }}
+                  extensions: redis
                   coverage: ${{ matrix.php-version == '8.5' && matrix.dependencies == 'highest' && 'xdebug' || 'none' }}
 
             - name: Validate composer.json

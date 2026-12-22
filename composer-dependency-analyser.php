@@ -13,4 +13,7 @@ $configuration = (new Configuration())
     // Only suggested: schedule:work refuses to start without it and its constants are read only then.
     ->ignoreErrorsOnExtension('ext-pcntl', [ErrorType::DEV_DEPENDENCY_IN_PROD]);
 
+// Only the tests of the optional ext-redis client name it, and they skip without the extension.
+$configuration->ignoreUnknownClasses(['Redis']);
+
 return $configuration;

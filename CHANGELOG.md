@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to Semantic Versioning.
 
+## [0.3.0] - 2026-12-23
+
+### Added
+- `schedule:list` shows the next run of interval tasks, counted from the stored scheduler state. Without a state the time is an estimate prefixed with `~`; when the storage cannot be opened, the command prints a warning and `-`.
+
+### Changed
+- A `state_dir` that can be written to but not entered is reported as not writable by all three commands.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

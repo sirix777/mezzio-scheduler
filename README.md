@@ -18,7 +18,7 @@ The public API is the `Scheduled` attribute, `ConfigProvider`, `SchedulerExcepti
 
 - `schedule:run` starts every task that is due, waits for them to finish and exits. Exit code 1 if a task failed. Call it from system cron.
 - `schedule:work` runs until stopped, starts due tasks once a second and does not wait for them. Exit code 0 after `SIGTERM` or `SIGINT`, even if tasks failed: failures are in the log.
-- `schedule:list` prints the tasks, their schedule, arguments, the next run (cron tasks only) and where the schedule comes from (`attribute` or `config`). It starts nothing.
+- `schedule:list` prints the tasks, their schedule, arguments, the next run and where the schedule comes from (`attribute` or `config`). It starts nothing and does not change the state. For interval tasks it reads the state; before the first scheduler call, or when the state is lost or cannot be read, their time is prefixed with `~`: it is the run if the scheduler started right now. If the storage cannot be opened, they get `-` and a warning; this includes a `state_dir` that the current user cannot write to or create. With `schedule:run` from cron a task starts at the first call at or after the shown time.
 
 Every task runs in its own process, so a slow or failed task does not affect the others. A task never overlaps with itself: while it runs, a due run is skipped with a warning. After downtime a task that missed several runs runs once.
 
@@ -135,7 +135,7 @@ Several hosts can run the scheduler on one Redis: one is active and the others s
 
 ### Own storage
 
-Implement `StorageInterface`: `lockStore()` returns a `symfony/lock` store that either holds a lock until it is released or supports expiration, `cache()` returns a PSR-6 pool for the given namespace that also implements the Symfony `CacheInterface`, as every `symfony/cache` adapter does. Implement `Stringable` as well to name the place in error messages. `prefix` is already part of the lock names and of the namespace, so pass the namespace on unchanged.
+Implement `StorageInterface`: `lockStore()` returns a `symfony/lock` store that either holds a lock until it is released or supports expiration, `cache()` returns a PSR-6 pool for the given namespace that also implements the Symfony `CacheInterface`, as every `symfony/cache` adapter does. Implement `Stringable` as well to name the place in error messages. `prefix` is already part of the lock names and of the namespace, so pass the namespace on unchanged. Give the pool no default lifetime: an expired checkpoint is lost state, and any read, also by `schedule:list`, may delete it.
 
 For example, a database through PDO:
 

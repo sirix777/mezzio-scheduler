@@ -7,6 +7,7 @@ namespace Sirix\Mezzio\Scheduler\Command;
 use Psr\Container\ContainerInterface;
 use Sirix\ContainerResolver\ContainerResolver;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
 use Symfony\Component\Clock\Clock;
 
 /**
@@ -16,9 +17,12 @@ final class ListCommandFactory
 {
     public function __invoke(ContainerInterface $container): ListCommand
     {
+        $resolver = ContainerResolver::forFactory($container, self::class);
+
         return new ListCommand(
-            ContainerResolver::forFactory($container, self::class)->getAs(SchedulerConfig::class, SchedulerConfig::class),
+            $resolver->getAs(SchedulerConfig::class, SchedulerConfig::class),
             new Clock(),
+            static fn (): StorageInterface => $resolver->getAs(StorageInterface::class, StorageInterface::class),
         );
     }
 }

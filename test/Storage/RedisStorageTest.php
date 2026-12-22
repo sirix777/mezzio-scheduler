@@ -13,6 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Predis\Client;
 use Redis;
 use RuntimeException;
+use Sirix\Mezzio\Scheduler\Command\ListCommand;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
@@ -25,6 +26,7 @@ use SirixTest\Mezzio\Scheduler\TestAsset\CountingLogger;
 use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
 
 use function bin2hex;
@@ -144,6 +146,39 @@ final class RedisStorageTest extends TestCase
 
         self::assertSame(1, $this->call($first));
         self::assertSame(0, $this->call($second));
+    }
+
+    #[DataProvider('provideClients')]
+    public function testTheListReadsTheStartOfIntervals(string $kind): void
+    {
+        $client = $this->client($kind);
+        $this->call($this->factory($client, $this->prefix));
+        $config = new SchedulerConfig([
+            'scheduler'   => [
+                'storage_client' => 'redis',
+                'prefix'         => $this->prefix,
+                'timezone'       => 'UTC',
+                'tasks'          => [
+                    't' => [
+                        'every' => 3600,
+                    ],
+                ],
+            ],
+            'laminas-cli' => [
+                'commands' => [
+                    't' => 't',
+                ],
+            ],
+        ]);
+        $this->clock->modify('12:30:00');
+        $tester = new CommandTester(new ListCommand(
+            $config,
+            $this->clock,
+            static fn (): RedisStorage => new RedisStorage($config, static fn (): object => $client),
+        ));
+        $tester->execute([]);
+
+        self::assertStringContainsString(' 2026-12-21 13:00:01 UTC ', $tester->getDisplay());
     }
 
     #[DataProvider('provideClients')]

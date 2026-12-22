@@ -687,7 +687,6 @@ final class SchedulerFactoryTest extends TestCase
 
                 return true;
             });
-        } catch (SchedulerException) {
         } finally {
             $scheduler->release();
             $scheduler->wait();

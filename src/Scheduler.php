@@ -115,7 +115,16 @@ final class Scheduler
                 // The stored index is a position in the task list. After a deploy that changes the list it would let a
                 // finished run through again, so mark every position as done unless some are left.
                 // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
-                $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
+                try {
+                    $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
+                } catch (SchedulerException|SchedulerExceptionInterface $exception) {
+                    // With tasks left, the position is already stored and this write only puts it in UTC.
+                    if (! $time instanceof DateTimeImmutable) {
+                        throw $exception;
+                    }
+
+                    $this->logger->warning('The checkpoint could not be saved again in UTC');
+                }
             }
 
             if ($failure instanceof LockExceptionInterface) {

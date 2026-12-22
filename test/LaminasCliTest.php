@@ -15,6 +15,7 @@ use function dirname;
 use function file_put_contents;
 use function is_file;
 use function mkdir;
+use function str_contains;
 use function symlink;
 use function usleep;
 use function var_export;
@@ -110,8 +111,8 @@ final class LaminasCliTest extends TestCase
         $process->start();
 
         try {
-            // The nested worker or its parent reports something as soon as the task has run.
-            for ($i = 0; $i < 100 && '' === $process->getOutput() . $process->getErrorOutput(); ++$i) {
+            // Waits for the refusal itself: deprecation notices can come long before the task runs.
+            for ($i = 0; $i < 100 && ! str_contains($process->getOutput() . $process->getErrorOutput(), 'cannot start the scheduler'); ++$i) {
                 usleep(100_000);
             }
 

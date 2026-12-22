@@ -18,5 +18,9 @@ interface StorageInterface
      */
     public function lockStore(): PersistingStoreInterface;
 
-    public function cache(): CacheInterface&CacheItemPoolInterface;
+    /**
+     * @param non-empty-string $namespace separates applications that share the storage; holds the configured prefix and
+     *                                    only letters, digits, "_", "." and "-"
+     */
+    public function cache(string $namespace): CacheInterface&CacheItemPoolInterface;
 }

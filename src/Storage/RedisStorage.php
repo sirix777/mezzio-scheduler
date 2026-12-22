@@ -38,12 +38,12 @@ final class RedisStorage implements StorageInterface
         }
     }
 
-    public function cache(): RedisAdapter
+    public function cache(string $namespace): RedisAdapter
     {
         [$id, $client] = $this->client();
 
         try {
-            return new RedisAdapter($client, $this->config->cacheNamespace());
+            return new RedisAdapter($client, $namespace);
         } catch (TypeError $error) {
             throw $this->notAClient($id, $client, $error);
         }

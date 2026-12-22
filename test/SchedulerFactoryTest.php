@@ -22,11 +22,13 @@ use SirixTest\Mezzio\Scheduler\TestAsset\FaultyCache;
 use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStorage;
 use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
 use Stringable;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 use function array_combine;
 use function array_filter;
@@ -587,6 +589,44 @@ final class SchedulerFactoryTest extends TestCase
         self::assertTrue($own->acquire());
         $this->clock->modify('10:02:01');
         self::assertSame(0, $this->call($factory));
+    }
+
+    #[DataProvider('provideCacheNamespaces')]
+    public function testItNamesTheCacheOfAnyStorage(string $prefix, string $expected): void
+    {
+        $storage = new class implements StorageInterface {
+            public string $namespace = '';
+
+            public function lockStore(): InMemoryStore
+            {
+                return new InMemoryStore();
+            }
+
+            public function cache(string $namespace): ArrayAdapter
+            {
+                $this->namespace = $namespace;
+
+                return new ArrayAdapter();
+            }
+        };
+        $config = new SchedulerConfig([
+            'scheduler' => [
+                'prefix' => $prefix,
+            ],
+        ]);
+        (new SchedulerFactory($config, null, $this->clock, [PHP_BINARY], static fn (): StorageInterface => $storage))->create(new BufferedOutput());
+
+        self::assertSame($expected, $storage->namespace);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideCacheNamespaces(): iterable
+    {
+        yield 'no prefix' => ['', 'scheduler'];
+
+        yield 'prefix' => ['app', 'app.scheduler'];
     }
 
     public function testItDoesNotBuildTheStorageForAnInvalidConfig(): void

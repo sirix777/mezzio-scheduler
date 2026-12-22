@@ -37,20 +37,19 @@ final class FilesystemStorageTest extends TestCase
         self::assertSame($this->dir, (string) $this->storage());
     }
 
-    public function testItSeparatesPrefixesInTheCache(): void
+    public function testItSeparatesNamespacesInTheCache(): void
     {
-        $this->storage('a')->cache()->get('k', static fn (): int => 1);
+        $this->storage()->cache('a')->get('k', static fn (): int => 1);
 
-        self::assertTrue($this->storage('a')->cache()->hasItem('k'));
-        self::assertFalse($this->storage('b')->cache()->hasItem('k'));
+        self::assertTrue($this->storage()->cache('a')->hasItem('k'));
+        self::assertFalse($this->storage()->cache('b')->hasItem('k'));
     }
 
-    private function storage(string $prefix = ''): FilesystemStorage
+    private function storage(): FilesystemStorage
     {
         return new FilesystemStorage(new SchedulerConfig([
             'scheduler' => [
                 'state_dir' => $this->dir,
-                'prefix'    => $prefix,
             ],
         ]));
     }

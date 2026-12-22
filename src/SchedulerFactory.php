@@ -53,6 +53,7 @@ final readonly class SchedulerFactory
         $this->config->redisClient();
         $lockName       = $this->config->prefixed('schedule');
         $taskLockPrefix = $this->config->prefixed('task.');
+        $cacheNamespace = $this->config->cacheNamespace();
 
         $storage = ($this->storage)();
         $locks   = new LockFactory($storage->lockStore());
@@ -63,7 +64,7 @@ final readonly class SchedulerFactory
             $tasks,
             $timezone,
             $runner,
-            new StateCache($storage->cache(), $storage instanceof Stringable ? (string) $storage : $storage::class),
+            new StateCache($storage->cache($cacheNamespace), $storage instanceof Stringable ? (string) $storage : $storage::class),
             // Renewed by every tick; a ttl shorter than the sleep between two would drop the lock of a live worker.
             $locks->createLock($lockName, 300.0, false),
             $this->clock,

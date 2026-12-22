@@ -94,9 +94,12 @@ final class RedisStorageTest extends TestCase
 
         foreach ($services as $client) {
             $storage = $this->storage($this->prefix, $client(...));
-            foreach (['lockStore', 'cache'] as $method) {
+            foreach ([
+                $storage->lockStore(...),
+                static fn (): object => $storage->cache('scheduler'),
+            ] as $use) {
                 try {
-                    $storage->{$method}();
+                    $use();
                     self::fail('Expected an exception.');
                 } catch (SchedulerException $exception) {
                     self::assertStringContainsString('"redis"', $exception->getMessage());
@@ -126,7 +129,7 @@ final class RedisStorageTest extends TestCase
             return new Client();
         });
         $storage->lockStore();
-        $storage->cache();
+        $storage->cache('scheduler');
 
         self::assertSame(1, $calls);
     }

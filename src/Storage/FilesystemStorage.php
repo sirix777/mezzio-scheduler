@@ -32,9 +32,9 @@ final readonly class FilesystemStorage implements StorageInterface, Stringable
         return new FlockStore($this->directory());
     }
 
-    public function cache(): FilesystemAdapter
+    public function cache(string $namespace): FilesystemAdapter
     {
-        return new FilesystemAdapter($this->config->cacheNamespace(), 0, $this->directory());
+        return new FilesystemAdapter($namespace, 0, $this->directory());
     }
 
     private function directory(): string

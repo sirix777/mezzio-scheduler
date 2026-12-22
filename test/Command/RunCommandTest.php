@@ -176,7 +176,7 @@ final class RunCommandTest extends TestCase
                 return $this->store;
             }
 
-            public function cache(): ArrayAdapter
+            public function cache(string $namespace): ArrayAdapter
             {
                 return $this->cache;
             }

@@ -135,7 +135,32 @@ Several hosts can run the scheduler on one Redis: one is active and the others s
 
 ### Own storage
 
-Implement `StorageInterface`: `lockStore()` returns a `symfony/lock` store that either holds a lock until it is released or supports expiration, `cache()` returns a PSR-6 pool that also implements the Symfony `CacheInterface`, as every `symfony/cache` adapter does. Implement `Stringable` as well to name the place in error messages. `prefix` applies to lock names with any storage; applying it to the cache is up to the storage.
+Implement `StorageInterface`: `lockStore()` returns a `symfony/lock` store that either holds a lock until it is released or supports expiration, `cache()` returns a PSR-6 pool for the given namespace that also implements the Symfony `CacheInterface`, as every `symfony/cache` adapter does. Implement `Stringable` as well to name the place in error messages. `prefix` is already part of the lock names and of the namespace, so pass the namespace on unchanged.
+
+For example, a database through PDO:
+
+```php
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
+use Symfony\Component\Cache\Adapter\PdoAdapter;
+use Symfony\Component\Lock\Store\PdoStore;
+
+final readonly class PdoStorage implements StorageInterface
+{
+    public function __construct(private \PDO $pdo) {}
+
+    public function lockStore(): PdoStore
+    {
+        return new PdoStore($this->pdo);
+    }
+
+    public function cache(string $namespace): PdoAdapter
+    {
+        return new PdoAdapter($this->pdo, $namespace);
+    }
+}
+```
+
+Register it in the container and point the `StorageInterface` alias at it. Both classes create their table on first use. PDO does not reconnect, so run `schedule:work` under a supervisor that restarts it. Avoid `MysqlStore` for the locks: they belong to the connection, and their loss goes unnoticed when it drops.
 
 Switching storage or changing `prefix` does not move the locks and the state: stop every scheduler and wait for every task first.
 

@@ -20,8 +20,8 @@ final readonly class FaultyStorage implements StorageInterface
         return $this->store;
     }
 
-    public function cache(): FilesystemAdapter
+    public function cache(string $namespace): FilesystemAdapter
     {
-        return $this->cache ?? $this->storage->cache();
+        return $this->cache ?? $this->storage->cache($namespace);
     }
 }

@@ -162,6 +162,9 @@ final readonly class SchedulerConfig
         return '' === $prefix ? $name : $prefix . ':' . $name;
     }
 
+    /**
+     * @return non-empty-string
+     */
     public function cacheNamespace(): string
     {
         $prefix = $this->prefix();

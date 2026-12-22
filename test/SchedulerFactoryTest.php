@@ -706,6 +706,26 @@ final class SchedulerFactoryTest extends TestCase
         yield 'only the first write succeeds' => [2];
     }
 
+    public function testItFailsWhenTheLastSaveAfterAFullPassFails(): void
+    {
+        [$factory, , $cache] = $this->faultyFactory();
+        // After the third task one save of the generator is left, then the final one.
+        $this->onStarted = function() use ($cache): void {
+            if (3 === $this->started()) {
+                $cache->writesLeft = 2;
+            }
+        };
+        $scheduler = $factory->create(new BufferedOutput());
+
+        try {
+            $this->expectException(SchedulerException::class);
+            $scheduler->startDue();
+        } finally {
+            $scheduler->release();
+            $scheduler->wait();
+        }
+    }
+
     public function testTheCheckpointLockNeverOutlivesItsTtl(): void
     {
         $store   = new FaultyStore($this->dir);

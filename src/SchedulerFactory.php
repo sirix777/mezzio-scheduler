@@ -65,7 +65,7 @@ final readonly class SchedulerFactory
             $runner,
             new StateCache($storage->cache(), $storage instanceof Stringable ? (string) $storage : $storage::class),
             // No ttl: a ttl would expire while the worker lives, and the default of 300 s would make it drop its own lock.
-            $locks->createLock($lockName, null),
+            $locks->createLock($lockName, null, false),
             $this->clock,
             $logger,
         );

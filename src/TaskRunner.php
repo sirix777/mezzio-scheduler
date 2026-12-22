@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Sirix\Mezzio\Scheduler;
 
+use const INF;
+
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockExceptionInterface;
+use Symfony\Component\Lock\Exception\LockConflictedException;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Process\Process;
@@ -29,7 +34,7 @@ final class TaskRunner
     /**
      * Holding the Process objects matters: a destroyed Process kills its running child.
      *
-     * @var array<int, array{Task, Process, LockInterface, float}>
+     * @var array<int, array{Task, Process, LockInterface, float, float}> the last float is the next lock refresh
      */
     private array $running = [];
 
@@ -44,12 +49,15 @@ final class TaskRunner
         private readonly LoggerInterface $logger,
         private readonly OutputInterface $output,
         private readonly string $lockPrefix = 'task.',
+        // A shared store drops a lock that nobody refreshes; a flock store ignores both values.
+        private readonly float $lockTtl = 300.0,
+        private readonly float $refreshInterval = 60.0,
     ) {}
 
     public function start(Task $task): void
     {
         $begin = microtime(true);
-        $lock  = $this->lockFactory->createLock($this->lockPrefix . $task->name, null);
+        $lock  = $this->lockFactory->createLock($this->lockPrefix . $task->name, $this->lockTtl, false);
 
         try {
             if (! $lock->acquire()) {
@@ -72,7 +80,7 @@ final class TaskRunner
                 $target->write($data, false, OutputInterface::OUTPUT_RAW);
             });
         } catch (Throwable $e) {
-            $lock->release();
+            $this->release($task, $lock);
             $this->failed = true;
             // Only the class: the message of a start failure can hold the command line with its arguments.
             $this->logger->error('Scheduled task {task} could not start, failed with {error} after {duration}s', [
@@ -85,7 +93,7 @@ final class TaskRunner
         }
 
         // Before logging: if the logger throws, the child must survive.
-        $this->running[] = [$task, $process, $lock, $begin];
+        $this->running[] = [$task, $process, $lock, $begin, $begin + $this->refreshInterval];
         $this->logger->info('Scheduled task {task} started', [
             'task' => $task->name,
         ]);
@@ -93,13 +101,17 @@ final class TaskRunner
 
     public function poll(): bool
     {
-        foreach ($this->running as $key => [$task, $process, $lock, $begin]) {
+        foreach ($this->running as $key => [$task, $process, $lock, $begin, $refreshAt]) {
             if ($process->isRunning()) {
+                if (microtime(true) >= $refreshAt) {
+                    $this->running[$key][4] = $this->refresh($task, $lock);
+                }
+
                 continue;
             }
 
             unset($this->running[$key]);
-            $lock->release();
+            $this->release($task, $lock);
 
             if (0 === $process->getExitCode()) {
                 $this->logger->info('Scheduled task {task} finished in {duration}s', [
@@ -142,6 +154,41 @@ final class TaskRunner
     public function hasFailures(): bool
     {
         return $this->failed;
+    }
+
+    /**
+     * @return float when to refresh next
+     */
+    private function refresh(Task $task, LockInterface $lock): float
+    {
+        try {
+            $lock->refresh();
+        } catch (LockConflictedException) {
+            $this->logger->error('Scheduled task {task} lost its lock and may be started again while it runs', [
+                'task' => $task->name,
+            ]);
+
+            return INF;
+        } catch (LockExceptionInterface $e) {
+            $this->logger->warning('Scheduled task {task} could not refresh its lock, failed with {error}', [
+                'task'  => $task->name,
+                'error' => $e::class,
+            ]);
+        }
+
+        return microtime(true) + $this->refreshInterval;
+    }
+
+    private function release(Task $task, LockInterface $lock): void
+    {
+        try {
+            $lock->release();
+        } catch (LockReleasingException) {
+            // A store that expires locks frees this one later.
+            $this->logger->warning('Scheduled task {task} could not release its lock', [
+                'task' => $task->name,
+            ]);
+        }
     }
 
     private function fail(Task $task, ?int $exitCode, float $begin): void

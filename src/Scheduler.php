@@ -13,6 +13,7 @@ use Psr\Log\LoggerInterface;
 use Sirix\Mezzio\Scheduler\Exception\SchedulerException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\Exception\ExceptionInterface as LockExceptionInterface;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Scheduler\Exception\ExceptionInterface as SchedulerExceptionInterface;
 use Symfony\Component\Scheduler\Generator\Checkpoint;
@@ -106,7 +107,12 @@ final class Scheduler
 
     public function release(): void
     {
-        $this->lock->release();
+        try {
+            $this->lock->release();
+        } catch (LockReleasingException) {
+            // Must not stop the caller from waiting for its tasks.
+            $this->logger->warning('The checkpoint lock could not be released');
+        }
     }
 
     public function poll(): bool

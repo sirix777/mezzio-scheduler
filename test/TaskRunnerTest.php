@@ -12,12 +12,14 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Sirix\Mezzio\Scheduler\Task;
 use Sirix\Mezzio\Scheduler\TaskRunner;
+use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
 use Stringable;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\ConsoleSectionOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
+use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\PersistingStoreInterface;
@@ -25,8 +27,11 @@ use Symfony\Component\Lock\Store\FlockStore;
 
 use function array_filter;
 use function array_map;
+use function array_unique;
 use function array_values;
+use function count;
 use function file_get_contents;
+use function gc_collect_cycles;
 use function glob;
 use function json_decode;
 use function json_encode;
@@ -251,6 +256,84 @@ final class TaskRunnerTest extends TestCase
         $runner->wait();
 
         self::assertStringNotContainsString('s3cret', json_encode($this->logs, JSON_THROW_ON_ERROR));
+    }
+
+    public function testItRefreshesTheLockOfARunningTask(): void
+    {
+        $store  = new FaultyStore($this->dir . '/locks');
+        $runner = $this->refreshingRunner($store);
+        $runner->start($this->task('sleep', [$this->dir . '/slept']));
+        $runner->wait();
+
+        self::assertGreaterThan(1, count($store->refreshes));
+        self::assertSame([300.0], array_values(array_unique($store->refreshes)));
+    }
+
+    public function testItRetriesAFailedRefresh(): void
+    {
+        $store                 = new FaultyStore($this->dir . '/locks');
+        $store->refreshFailure = static fn (int $call): ?Exception => 2 === $call ? new Exception('store down') : null;
+        $runner                = $this->refreshingRunner($store);
+        $runner->start($this->task('sleep', [$this->dir . '/slept']));
+        $runner->wait();
+
+        self::assertCount(1, $this->messages('warning', 'refresh'));
+        self::assertSame('t', ($this->context('warning', 'refresh') ?? [])['task'] ?? null);
+        self::assertGreaterThan(2, count($store->refreshes));
+        self::assertFalse($runner->hasFailures());
+    }
+
+    public function testItReportsALostLockAndKeepsWaiting(): void
+    {
+        $store                 = new FaultyStore($this->dir . '/locks');
+        $store->refreshFailure = static fn (int $call): ?Exception => $call > 1 ? new LockConflictedException() : null;
+        $runner                = $this->refreshingRunner($store);
+        $runner->start($this->task('sleep', [$this->dir . '/slept']));
+        $runner->wait();
+
+        self::assertCount(1, $this->messages('error', 'lost'));
+        self::assertCount(2, $store->refreshes);
+        self::assertFileExists($this->dir . '/slept');
+        self::assertFalse($runner->hasFailures());
+    }
+
+    public function testItWaitsForTasksWhenALockCannotBeReleased(): void
+    {
+        $store  = new FaultyStore($this->dir . '/locks');
+        $runner = $this->refreshingRunner($store);
+        $runner->start($this->task('ok', name: 'a'));
+        $runner->start($this->task('sleep', [$this->dir . '/slept'], 'b'));
+        $store->releaseFailure = new Exception('store down');
+        $runner->wait();
+        gc_collect_cycles();
+
+        self::assertCount(2, $this->messages('warning', 'release'));
+        self::assertCount(2, $this->messages('info', 'finished'));
+        self::assertFalse($runner->hasFailures());
+    }
+
+    public function testItReportsAStartFailureWhenTheReleaseFailsToo(): void
+    {
+        $store                 = new FaultyStore($this->dir . '/locks');
+        $store->releaseFailure = new Exception('store down');
+        // The first refresh belongs to acquiring, so the task fails before it starts.
+        $store->refreshFailure = static fn (): Exception => new Exception('store down');
+        $runner                = $this->refreshingRunner($store);
+        $runner->start($this->task('ok'));
+
+        self::assertNotNull($this->context('error', 'could not start'));
+        self::assertNotNull($this->context('warning', 'release'));
+    }
+
+    private function refreshingRunner(FaultyStore $store): TaskRunner
+    {
+        return new TaskRunner(
+            [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
+            new LockFactory($store),
+            $this->logger(),
+            $this->output,
+            refreshInterval: 0.0,
+        );
     }
 
     /**

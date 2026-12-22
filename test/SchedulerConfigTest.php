@@ -450,7 +450,7 @@ final class SchedulerConfigTest extends TestCase
         $config = new SchedulerConfig([]);
 
         self::assertSame('', $config->prefix());
-        self::assertNull($config->redisClient());
+        self::assertNull($config->storageClient());
         self::assertSame('schedule', $config->prefixed('schedule'));
         self::assertSame('scheduler', $config->cacheNamespace());
     }
@@ -459,14 +459,14 @@ final class SchedulerConfigTest extends TestCase
     {
         $config = new SchedulerConfig([
             'scheduler' => [
-                'prefix'       => 'app',
-                'redis_client' => 'redis',
+                'prefix'         => 'app',
+                'storage_client' => 'redis',
             ],
         ]);
 
         self::assertSame('app:task.a:b', $config->prefixed('task.a:b'));
         self::assertSame('app.scheduler', $config->cacheNamespace());
-        self::assertSame('redis', $config->redisClient());
+        self::assertSame('redis', $config->storageClient());
     }
 
     public function testLockNamesOfDifferentPrefixesNeverMeet(): void
@@ -496,18 +496,18 @@ final class SchedulerConfigTest extends TestCase
         }
     }
 
-    public function testItRejectsAnInvalidRedisClient(): void
+    public function testItRejectsAnInvalidStorageClient(): void
     {
         foreach (['', 5] as $client) {
             try {
                 (new SchedulerConfig([
                     'scheduler' => [
-                        'redis_client' => $client,
+                        'storage_client' => $client,
                     ],
-                ]))->redisClient();
+                ]))->storageClient();
                 self::fail('Expected an exception.');
             } catch (SchedulerException $exception) {
-                self::assertStringContainsString('scheduler.redis_client', $exception->getMessage());
+                self::assertStringContainsString('scheduler.storage_client', $exception->getMessage());
             }
         }
     }

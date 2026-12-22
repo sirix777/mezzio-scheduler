@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - `Storage\StorageInterface` makes the place of the checkpoint and the locks replaceable; the scheduler passes it the cache namespace with the prefix applied.
 - `Storage\RedisStorage` keeps them in Redis, so that several hosts can run the scheduler with one active at a time.
-- Config keys `scheduler.redis_client` and `scheduler.prefix`.
+- Config keys `scheduler.storage_client` and `scheduler.prefix`.
 
 ### Changed
 - When a task lock cannot be taken because the storage fails, the command fails and the run stays due, instead of being logged and dropped.

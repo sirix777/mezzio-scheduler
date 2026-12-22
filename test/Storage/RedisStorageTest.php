@@ -65,11 +65,11 @@ final class RedisStorageTest extends TestCase
     public function testItRequiresAClientAndAPrefix(): void
     {
         foreach ([
-            'redis_client' => [
+            'storage_client' => [
                 'prefix' => 'app',
             ],
-            'prefix'       => [
-                'redis_client' => 'redis',
+            'prefix'         => [
+                'storage_client' => 'redis',
             ],
         ] as $missing => $section) {
             $storage = new RedisStorage(new SchedulerConfig([
@@ -263,8 +263,8 @@ final class RedisStorageTest extends TestCase
     {
         return new RedisStorage(new SchedulerConfig([
             'scheduler' => [
-                'redis_client' => 'redis',
-                'prefix'       => $prefix,
+                'storage_client' => 'redis',
+                'prefix'         => $prefix,
             ],
         ]), $client);
     }
@@ -273,10 +273,10 @@ final class RedisStorageTest extends TestCase
     {
         $config = new SchedulerConfig([
             'scheduler'   => [
-                'redis_client' => 'redis',
-                'prefix'       => $prefix,
-                'state_dir'    => $this->dir,
-                'tasks'        => [
+                'storage_client' => 'redis',
+                'prefix'         => $prefix,
+                'state_dir'      => $this->dir,
+                'tasks'          => [
                     't' => [
                         'cron'      => '* * * * *',
                         'arguments' => ['ok'],

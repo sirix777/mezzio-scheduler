@@ -54,8 +54,8 @@ final class RedisStorage implements StorageInterface
      */
     private function client(): array
     {
-        $id = $this->config->redisClient()
-            ?? throw new SchedulerException('Config "scheduler.redis_client" is required by the Redis storage.');
+        $id = $this->config->storageClient()
+            ?? throw new SchedulerException('Config "scheduler.storage_client" is required by the Redis storage.');
 
         // Without a prefix two applications on one server would share their locks and state.
         if ('' === $this->config->prefix()) {

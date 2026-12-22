@@ -50,7 +50,7 @@ final readonly class SchedulerFactory
         $timezone = $this->config->timezone();
         // Everything is validated before the storage is built, which may create directories or connect.
         $this->config->stateDir();
-        $this->config->redisClient();
+        $this->config->storageClient();
         $lockName       = $this->config->prefixed('schedule');
         $taskLockPrefix = $this->config->prefixed('task.');
         $cacheNamespace = $this->config->cacheNamespace();

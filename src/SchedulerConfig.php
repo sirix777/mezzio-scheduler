@@ -39,7 +39,7 @@ use function sprintf;
  */
 final readonly class SchedulerConfig
 {
-    private const array SCHEDULER_KEYS = ['state_dir', 'timezone', 'tasks', 'prefix', 'redis_client'];
+    private const array SCHEDULER_KEYS = ['state_dir', 'timezone', 'tasks', 'prefix', 'storage_client'];
     private const array TASK_KEYS      = ['cron', 'every', 'arguments'];
 
     /**
@@ -134,18 +134,18 @@ final readonly class SchedulerConfig
         return $prefix;
     }
 
-    public function redisClient(): ?string
+    public function storageClient(): ?string
     {
         $section = $this->section();
-        if (! array_key_exists('redis_client', $section)) {
+        if (! array_key_exists('storage_client', $section)) {
             return null;
         }
 
-        if (! is_string($section['redis_client']) || '' === $section['redis_client']) {
-            throw new SchedulerException('Config "scheduler.redis_client" must be a service name.');
+        if (! is_string($section['storage_client']) || '' === $section['storage_client']) {
+            throw new SchedulerException('Config "scheduler.storage_client" must be a service name.');
         }
 
-        return $section['redis_client'];
+        return $section['storage_client'];
     }
 
     /**

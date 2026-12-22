@@ -115,8 +115,8 @@ return [
         ],
     ],
     'scheduler' => [
-        'redis_client' => 'app.redis', // container service: ext-redis, Redis cluster or Predis client
-        'prefix'       => 'shop',      // letters, digits, "_", "." and "-"
+        'storage_client' => 'app.redis', // container service: ext-redis, Redis cluster or Predis client
+        'prefix'         => 'shop',      // letters, digits, "_", "." and "-"
     ],
 ];
 ```
@@ -160,7 +160,7 @@ final readonly class PdoStorage implements StorageInterface
 }
 ```
 
-Register it in the container and point the `StorageInterface` alias at it. Both classes create their table on first use. PDO does not reconnect, so run `schedule:work` under a supervisor that restarts it. Avoid `MysqlStore` for the locks: they belong to the connection, and their loss goes unnoticed when it drops.
+Register it in the container with a factory that passes the connection, and point the `StorageInterface` alias at it; `storage_client` is only read by `RedisStorage`. Both classes create their table on first use. PDO does not reconnect, so run `schedule:work` under a supervisor that restarts it. Avoid `MysqlStore` for the locks: they belong to the connection, and their loss goes unnoticed when it drops.
 
 Switching storage or changing `prefix` does not move the locks and the state: stop every scheduler and wait for every task first.
 

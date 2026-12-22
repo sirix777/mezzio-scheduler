@@ -34,7 +34,7 @@ final readonly class FilesystemStorage implements StorageInterface, Stringable
 
     public function cache(): FilesystemAdapter
     {
-        return new FilesystemAdapter($this->config->prefixed('scheduler'), 0, $this->directory());
+        return new FilesystemAdapter($this->config->cacheNamespace(), 0, $this->directory());
     }
 
     private function directory(): string

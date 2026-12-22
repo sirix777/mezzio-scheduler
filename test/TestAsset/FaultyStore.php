@@ -18,7 +18,13 @@ final class FaultyStore implements PersistingStoreInterface
     /** @var list<float> */
     public array $refreshes = [];
 
-    /** @var null|Closure(int): ?Throwable gets the number of the refresh; the first one belongs to acquiring */
+    /** @var list<string> the resource of every refresh */
+    public array $refreshed = [];
+
+    /** @var null|Closure(Key): ?Throwable */
+    public ?Closure $saveFailure = null;
+
+    /** @var null|Closure(int, Key): ?Throwable gets the number of the refresh; the first one belongs to acquiring */
     public ?Closure $refreshFailure = null;
 
     public ?Throwable $releaseFailure = null;
@@ -32,13 +38,23 @@ final class FaultyStore implements PersistingStoreInterface
 
     public function save(Key $key): void
     {
+        $failure = $this->saveFailure instanceof Closure ? ($this->saveFailure)($key) : null;
+        if ($failure instanceof Throwable) {
+            throw $failure;
+        }
+
         $this->store->save($key);
+        // The initial lifetime that RedisStore gives every lock.
+        $key->reduceLifetime(300.0);
     }
 
     public function putOffExpiration(Key $key, float $ttl): void
     {
+        // As an expiring store does, so that the remaining lifetime is known.
+        $key->reduceLifetime($ttl);
         $this->refreshes[] = $ttl;
-        $failure           = $this->refreshFailure instanceof Closure ? ($this->refreshFailure)(\count($this->refreshes)) : null;
+        $this->refreshed[] = (string) $key;
+        $failure           = $this->refreshFailure instanceof Closure ? ($this->refreshFailure)(\count($this->refreshes), $key) : null;
         if ($failure instanceof Throwable) {
             throw $failure;
         }

@@ -10,6 +10,7 @@ use const PHP_BINARY;
 use Exception;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use RuntimeException;
 use Sirix\Mezzio\Scheduler\Task;
 use Sirix\Mezzio\Scheduler\TaskRunner;
 use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
@@ -26,6 +27,7 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\FlockStore;
 
 use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_unique;
 use function array_values;
@@ -139,19 +141,16 @@ final class TaskRunnerTest extends TestCase
             public function putOffExpiration(Key $key, float $ttl): void {}
         };
         $runner = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], new LockFactory($store), $this->logger(), $this->output);
-        $runner->start($this->task('ok', ['s3cret']));
 
-        $failed = $this->context('error', 'failed');
-        self::assertSame('t', $failed['task'] ?? null);
-        self::assertSame(LockAcquiringException::class, $failed['error'] ?? null);
-        self::assertIsFloat($failed['duration'] ?? null);
-        self::assertArrayNotHasKey('exit_code', $failed);
-        self::assertStringContainsString('could not start', $this->logs[0][1]);
-        self::assertStringNotContainsString('exit code', $this->logs[0][1]);
-        self::assertStringNotContainsString('s3cret', json_encode($this->logs, JSON_THROW_ON_ERROR));
-        self::assertNull($this->context('info', 'started'));
+        try {
+            $runner->start($this->task('ok', ['s3cret']));
+            self::fail('Expected an exception.');
+        } catch (LockAcquiringException $exception) {
+            self::assertStringNotContainsString('s3cret', $exception->getMessage());
+        }
+
+        self::assertSame([], $this->logs);
         self::assertFalse($runner->poll());
-        self::assertTrue($runner->hasFailures());
     }
 
     public function testItRunsTasksInParallel(): void
@@ -340,13 +339,38 @@ final class TaskRunnerTest extends TestCase
     {
         $store                 = new FaultyStore($this->dir . '/locks');
         $store->releaseFailure = new Exception('store down');
-        // The first refresh belongs to acquiring, so the task fails before it starts.
-        $store->refreshFailure = static fn (): Exception => new Exception('store down');
         $runner                = $this->refreshingRunner($store);
-        $runner->start($this->task('ok'));
+        // A null byte cannot be passed to a process, so it fails to start.
+        $runner->start($this->task("o\0k"));
 
         self::assertNotNull($this->context('error', 'could not start'));
         self::assertNotNull($this->context('warning', 'release'));
+        self::assertTrue($runner->hasFailures());
+    }
+
+    public function testItRefreshesTheOtherLocksWhenTheLoggerThrows(): void
+    {
+        $store                 = new FaultyStore($this->dir . '/locks');
+        $store->refreshFailure = static fn (int $call, Key $key): ?Exception => $call > 2 && 'task.a' === (string) $key ? new LockConflictedException() : null;
+        $logger                = new class extends AbstractLogger {
+            /** @param array<string, mixed> $context */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if (str_contains((string) $message, 'lost')) {
+                    throw new RuntimeException('logger down');
+                }
+            }
+        };
+        $runner = new TaskRunner([PHP_BINARY, __DIR__ . '/Fixture/console.php'], new LockFactory($store), $logger, $this->output, refreshInterval: 0.0);
+        $runner->start($this->task('sleep', [$this->dir . '/slept'], 'a'));
+        $runner->start($this->task('sleep', [$this->dir . '/slept'], 'b'));
+
+        try {
+            $runner->wait();
+            self::fail('Expected the logger to throw.');
+        } catch (RuntimeException) {
+            self::assertGreaterThan(1, count(array_keys($store->refreshed, 'task.b', true)));
+        }
     }
 
     private function refreshingRunner(FaultyStore $store): TaskRunner

@@ -126,8 +126,8 @@ Both keys are required. Install `ext-redis` or `predis/predis`; the client is yo
 Several hosts can run the scheduler on one Redis: one is active and the others stand by. Task locks prevent the same task from running twice at a time across them.
 
 - Hosts need synchronised clocks and the same task configuration.
-- A standby takes over only after the checkpoint lock expires, usually about 5 minutes after the active scheduler dies. A clean stop releases it once the running tasks have finished.
-- One failed Redis command can end `schedule:work`: it starts nothing new, waits for its running tasks and exits with an error. Run it under a supervisor that restarts it.
+- A standby takes over only after the checkpoint lock expires, about 5 minutes after the active scheduler dies. A clean stop releases it once the running tasks have finished.
+- One failed Redis command can end `schedule:work`: it starts nothing new, waits for its running tasks and exits with an error. Run it under a supervisor that restarts it. A run whose task could not be locked stays due.
 - A task lock lives 300 seconds and is renewed while the scheduler waits for the task. After `SIGKILL` of the scheduler, an outage longer than that or lost keys, a running task can overlap with a run started by another scheduler.
 - Prefer Predis if tasks can run longer than a few minutes. An `ext-redis` client does not reconnect after the server went away, for example on a restart, so the locks of the tasks running then are not renewed and expire.
 - Redis must not evict or lose the keys, or missed runs are not caught up and tasks can overlap: use `noeviction` with persistence.

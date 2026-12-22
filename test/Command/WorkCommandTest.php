@@ -38,6 +38,7 @@ use function file_get_contents;
 use function pcntl_alarm;
 use function pcntl_async_signals;
 use function pcntl_signal;
+use function str_contains;
 
 final class WorkCommandTest extends TestCase
 {
@@ -191,6 +192,34 @@ final class WorkCommandTest extends TestCase
 
         self::assertSame([SIGTERM, SIGINT], $command->getSubscribedSignals());
         self::assertFalse($command->handleSignal(SIGTERM));
+    }
+
+    public function testItReleasesTheCheckpointLockWhenWaitingFails(): void
+    {
+        $locks  = new LockFactory(new InMemoryStore());
+        $logger = new class extends AbstractLogger {
+            /** @param array<string, mixed> $context */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if (str_contains((string) $message, 'finished')) {
+                    throw new RuntimeException('logger down');
+                }
+            }
+        };
+        $runner    = new TaskRunner([PHP_BINARY, __DIR__ . '/../Fixture/console.php'], $locks, $logger, new BufferedOutput());
+        $lock      = $locks->createLock('schedule');
+        $scheduler = new Scheduler([], new DateTimeZone('UTC'), $runner, new ArrayAdapter(), $lock, new MockClock(), $logger);
+        self::assertTrue($lock->acquire());
+        $runner->start(new Task('t', null, 60, ['ok'], 'config'));
+        $command = new WorkCommand($this->factory(null), true);
+        $command->handleSignal(SIGTERM);
+
+        try {
+            $command->work($scheduler);
+            self::fail('Expected the logger to throw.');
+        } catch (RuntimeException) {
+            self::assertFalse($lock->isAcquired());
+        }
     }
 
     public function testItIsNamedForLazyLoading(): void

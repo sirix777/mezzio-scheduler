@@ -149,15 +149,25 @@ final readonly class SchedulerConfig
     }
 
     /**
+     * The prefix cannot hold ":", so lock names of two applications never meet.
+     *
      * @param non-empty-string $name
      *
-     * @return non-empty-string the name of a lock or cache namespace of this application
+     * @return non-empty-string the name of a lock of this application
      */
     public function prefixed(string $name): string
     {
         $prefix = $this->prefix();
 
-        return '' === $prefix ? $name : $prefix . '.' . $name;
+        return '' === $prefix ? $name : $prefix . ':' . $name;
+    }
+
+    public function cacheNamespace(): string
+    {
+        $prefix = $this->prefix();
+
+        // Cache namespaces do not allow ":".
+        return '' === $prefix ? 'scheduler' : $prefix . '.scheduler';
     }
 
     /**

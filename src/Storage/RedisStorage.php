@@ -18,12 +18,14 @@ use function sprintf;
 /**
  * @internal the class name is public as a service id only
  */
-final readonly class RedisStorage implements StorageInterface
+final class RedisStorage implements StorageInterface
 {
+    private mixed $resolved = null;
+
     /**
      * @param Closure(string): mixed $client resolves a service id; called only when the storage is used
      */
-    public function __construct(private SchedulerConfig $config, private Closure $client) {}
+    public function __construct(private readonly SchedulerConfig $config, private readonly Closure $client) {}
 
     public function lockStore(): RedisStore
     {
@@ -41,7 +43,7 @@ final readonly class RedisStorage implements StorageInterface
         [$id, $client] = $this->client();
 
         try {
-            return new RedisAdapter($client, $this->config->prefixed('scheduler'));
+            return new RedisAdapter($client, $this->config->cacheNamespace());
         } catch (TypeError $error) {
             throw $this->notAClient($id, $client, $error);
         }
@@ -61,7 +63,8 @@ final readonly class RedisStorage implements StorageInterface
         }
 
         try {
-            return [$id, ($this->client)($id)];
+            // Once: a service that is not shared would put the locks and the state on two connections.
+            return [$id, $this->resolved ??= ($this->client)($id)];
         } catch (Throwable $exception) {
             throw new SchedulerException(sprintf('Redis client "%s" cannot be created: %s', $id, $exception->getMessage()), 0, $exception);
         }

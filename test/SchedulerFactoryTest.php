@@ -8,6 +8,7 @@ use const GLOB_ONLYDIR;
 use const PHP_BINARY;
 
 use Closure;
+use Exception;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -16,9 +17,13 @@ use Sirix\Mezzio\Scheduler\Scheduler;
 use Sirix\Mezzio\Scheduler\SchedulerConfig;
 use Sirix\Mezzio\Scheduler\SchedulerFactory;
 use Sirix\Mezzio\Scheduler\Storage\FilesystemStorage;
+use Sirix\Mezzio\Scheduler\Storage\StorageInterface;
+use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStorage;
+use SirixTest\Mezzio\Scheduler\TestAsset\FaultyStore;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 
@@ -29,11 +34,13 @@ use function chmod;
 use function count;
 use function file_put_contents;
 use function glob;
+use function max;
 use function mkdir;
 use function posix_geteuid;
 use function putenv;
 use function str_contains;
 use function str_ends_with;
+use function sys_get_temp_dir;
 use function unlink;
 
 final class SchedulerFactoryTest extends TestCase
@@ -456,7 +463,12 @@ final class SchedulerFactoryTest extends TestCase
     public function testItFailsWhenTheCheckpointLockCannotBeOpened(): void
     {
         $this->skipAsRoot();
-        $factory   = $this->factory([]);
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '* * * * *',
+                'arguments' => ['ok'],
+            ],
+        ]);
         $scheduler = $factory->create(new BufferedOutput());
         chmod($this->dir, 0o555);
 
@@ -570,7 +582,7 @@ final class SchedulerFactoryTest extends TestCase
         $this->clock->modify('10:01:01');
         self::assertSame(1, $this->call($factory));
 
-        $own = $locks->createLock('app.task.t');
+        $own = $locks->createLock('app:task.t');
         self::assertTrue($own->acquire());
         $this->clock->modify('10:02:01');
         self::assertSame(0, $this->call($factory));
@@ -594,10 +606,63 @@ final class SchedulerFactoryTest extends TestCase
         $factory->create(new BufferedOutput());
     }
 
+    public function testItKeepsTheRunOfATaskThatCouldNotBeLocked(): void
+    {
+        $store = new FaultyStore($this->dir);
+        $task  = [
+            'cron'      => '* * * * *',
+            'arguments' => ['ok'],
+        ];
+        $factory = $this->factory([
+            'a' => $task,
+            'b' => $task,
+            'c' => $task,
+        ], store: $store);
+        $this->call($factory);
+        $this->clock->modify('10:01:01');
+        $store->saveFailure = static fn (Key $key): ?Exception => str_ends_with((string) $key, 'task.b') ? new Exception('store down') : null;
+
+        $scheduler = $factory->create(new BufferedOutput());
+
+        try {
+            $scheduler->startDue();
+            self::fail('Expected an exception.');
+        } catch (SchedulerException) {
+            self::assertSame(1, $this->started());
+        } finally {
+            $scheduler->release();
+            $scheduler->wait();
+        }
+
+        $store->saveFailure = null;
+        self::assertSame(2, $this->call($factory));
+        self::assertSame(0, $this->call($factory));
+    }
+
+    public function testTheCheckpointLockNeverOutlivesItsTtl(): void
+    {
+        $store   = new FaultyStore(sys_get_temp_dir());
+        $factory = $this->factory([
+            't' => [
+                'cron'      => '0 3 * * *',
+                'arguments' => ['ok'],
+            ],
+        ], store: $store);
+        $scheduler = $factory->create(new BufferedOutput());
+        $scheduler->startDue();
+        $this->clock->modify('2026-12-22 03:00:01');
+        $scheduler->startDue();
+        $scheduler->release();
+        $scheduler->wait();
+
+        self::assertNotEmpty($store->refreshes);
+        self::assertSame(300.0, max($store->refreshes));
+    }
+
     /**
      * @param array<string, array<string, mixed>> $tasks
      */
-    private function factory(array $tasks, string $timezone = 'UTC', string $prefix = ''): SchedulerFactory
+    private function factory(array $tasks, string $timezone = 'UTC', string $prefix = '', ?FaultyStore $store = null): SchedulerFactory
     {
         $logger = new class($this->logs, $this->onStarted) extends AbstractLogger {
             /** @param list<array{string, string}> $logs */
@@ -630,7 +695,9 @@ final class SchedulerFactoryTest extends TestCase
             $logger,
             $this->clock,
             [PHP_BINARY, __DIR__ . '/Fixture/console.php'],
-            static fn (): FilesystemStorage => new FilesystemStorage($config),
+            static fn (): StorageInterface => $store instanceof FaultyStore
+                ? new FaultyStorage($store, new FilesystemStorage($config))
+                : new FilesystemStorage($config),
         );
     }
 

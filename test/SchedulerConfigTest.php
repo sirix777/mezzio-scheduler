@@ -452,6 +452,7 @@ final class SchedulerConfigTest extends TestCase
         self::assertSame('', $config->prefix());
         self::assertNull($config->redisClient());
         self::assertSame('schedule', $config->prefixed('schedule'));
+        self::assertSame('scheduler', $config->cacheNamespace());
     }
 
     public function testItPrefixesNames(): void
@@ -463,8 +464,20 @@ final class SchedulerConfigTest extends TestCase
             ],
         ]);
 
-        self::assertSame('app.task.a:b', $config->prefixed('task.a:b'));
+        self::assertSame('app:task.a:b', $config->prefixed('task.a:b'));
+        self::assertSame('app.scheduler', $config->cacheNamespace());
         self::assertSame('redis', $config->redisClient());
+    }
+
+    public function testLockNamesOfDifferentPrefixesNeverMeet(): void
+    {
+        $prefixed = static fn (string $prefix): SchedulerConfig => new SchedulerConfig([
+            'scheduler' => [
+                'prefix' => $prefix,
+            ],
+        ]);
+
+        self::assertNotSame($prefixed('shop')->prefixed('task.eu.schedule'), $prefixed('shop.task.eu')->prefixed('schedule'));
     }
 
     public function testItRejectsAnInvalidPrefix(): void

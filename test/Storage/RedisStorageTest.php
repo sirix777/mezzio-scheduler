@@ -117,6 +117,20 @@ final class RedisStorageTest extends TestCase
         self::assertNotEmpty([(new RedisStorageFactory())($container)]);
     }
 
+    public function testItAsksForTheClientOnce(): void
+    {
+        $calls   = 0;
+        $storage = $this->storage($this->prefix, static function() use (&$calls): Client {
+            ++$calls;
+
+            return new Client();
+        });
+        $storage->lockStore();
+        $storage->cache();
+
+        self::assertSame(1, $calls);
+    }
+
     #[DataProvider('provideClients')]
     public function testTwoSchedulersShareTheCheckpoint(string $kind): void
     {
@@ -200,7 +214,7 @@ final class RedisStorageTest extends TestCase
             new LockFactory($this->storage($this->prefix, static fn (): object => $client)->lockStore()),
             $this->logger,
             new BufferedOutput(),
-            $this->prefix . '.task.',
+            $this->prefix . ':task.',
             1.0,
             0.2,
         );

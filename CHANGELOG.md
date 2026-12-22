@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Config keys `scheduler.redis_client` and `scheduler.prefix`.
 
 ### Changed
+- When a task lock cannot be taken because the storage fails, the command fails and the run stays due, instead of being logged and dropped.
+- The checkpoint lock has a TTL of 300 seconds whatever the schedule.
 - Task locks have a TTL of 300 seconds and are renewed while the task runs; the filesystem storage ignores it.
 - A lock that cannot be released is logged as a warning instead of failing the command.
 - `psr/cache` is a direct requirement.

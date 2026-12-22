@@ -57,8 +57,9 @@ final class Scheduler
                 : RecurringMessage::every((int) $task->every, $task));
         }
 
-        $this->hasTasks   = [] !== $tasks;
-        $this->checkpoint = new Checkpoint(self::NAME, $lock, $cache);
+        $this->hasTasks = [] !== $tasks;
+        // The lock stays here: Symfony would extend it until the next due time, and a standby would wait that long.
+        $this->checkpoint = new Checkpoint(self::NAME, null, $cache);
         $this->generator  = new MessageGenerator($schedule, self::NAME, $clock, $this->checkpoint);
     }
 
@@ -78,6 +79,7 @@ final class Scheduler
             $started = false;
             $index   = PHP_INT_MAX;
             $time    = null;
+            $failure = null;
             foreach ($this->generator->getMessages() as $task) {
                 if ($shouldStop instanceof Closure && $shouldStop()) {
                     // Leaving the loop marks this task as done, so keep the position before it to put it back.
@@ -89,8 +91,16 @@ final class Scheduler
 
                 // The generator is typed as yielding objects; only tasks go in.
                 if ($task instanceof Task) {
-                    $this->runner->start($task);
-                    $started = true;
+                    try {
+                        $this->runner->start($task);
+                        $started = true;
+                    } catch (LockExceptionInterface $failure) {
+                        // As when stopping: this task and the ones after it stay due.
+                        $time  = $this->checkpoint->time();
+                        $index = $this->checkpoint->index();
+
+                        break;
+                    }
                 }
             }
 
@@ -99,6 +109,10 @@ final class Scheduler
                 // finished run through again, so mark every position as done unless some are left.
                 // In UTC, because Symfony 7.4.21 reads a time in the hour that clocks repeat back one hour off.
                 $this->checkpoint->save(($time ?? $this->checkpoint->time())->setTimezone(new DateTimeZone('UTC')), $index);
+            }
+
+            if ($failure instanceof LockExceptionInterface) {
+                throw $failure;
             }
         } catch (LockExceptionInterface|SchedulerExceptionInterface $exception) {
             throw new SchedulerException($exception->getMessage(), 0, $exception);

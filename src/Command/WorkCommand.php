@@ -61,8 +61,11 @@ final class WorkCommand extends Command implements SignalableCommandInterface
             }
         } finally {
             // Children that did start must finish even when starting the rest failed.
-            $scheduler->wait();
-            $scheduler->release();
+            try {
+                $scheduler->wait();
+            } finally {
+                $scheduler->release();
+            }
         }
     }
 

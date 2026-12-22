@@ -17,6 +17,7 @@ use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Process\Process;
 use Throwable;
 
+use function array_keys;
 use function array_map;
 use function in_array;
 use function microtime;
@@ -63,14 +64,23 @@ final class TaskRunner
 
         try {
             // The own list too: a flushed shared store grants a lock that this process still counts on.
-            if (in_array($task->name, array_map(static fn (array $run): string => $run[0]->name, $this->running), true) || ! $lock->acquire()) {
-                $this->logger->warning('Scheduled task {task} skipped, still running', [
-                    'task' => $task->name,
-                ]);
+            $skip = in_array($task->name, array_map(static fn (array $run): string => $run[0]->name, $this->running), true) || ! $lock->acquire();
+        } catch (LockExceptionInterface $exception) {
+            // The store failed, not the task: the caller must keep this run for later.
+            $this->release($task, $lock);
 
-                return;
-            }
+            throw $exception;
+        }
 
+        if ($skip) {
+            $this->logger->warning('Scheduled task {task} skipped, still running', [
+                'task' => $task->name,
+            ]);
+
+            return;
+        }
+
+        try {
             $process = new Process([...$this->consoleCommand, $task->name, ...$task->arguments], null, [
                 self::TASK_ENV => $task->name,
             ]);
@@ -104,28 +114,19 @@ final class TaskRunner
 
     public function poll(): bool
     {
-        foreach ($this->running as $key => [$task, $process, $lock, $begin, $refreshAt]) {
-            if ($process->isRunning()) {
-                if (microtime(true) >= $refreshAt) {
-                    $this->running[$key][4] = $this->refresh($task, $lock);
-                }
+        $failure = null;
 
-                continue;
+        foreach (array_keys($this->running) as $key) {
+            try {
+                $this->check($key);
+            } catch (Throwable $exception) {
+                // A throwing logger must not keep the other locks from being refreshed.
+                $failure ??= $exception;
             }
+        }
 
-            unset($this->running[$key]);
-            $this->release($task, $lock);
-
-            if (0 === $process->getExitCode()) {
-                $this->logger->info('Scheduled task {task} finished in {duration}s', [
-                    'task'     => $task->name,
-                    'duration' => self::duration($begin),
-                ]);
-
-                continue;
-            }
-
-            $this->fail($task, $process->getExitCode(), $begin);
+        if ($failure instanceof Throwable) {
+            throw $failure;
         }
 
         return [] !== $this->running;
@@ -157,6 +158,33 @@ final class TaskRunner
     public function hasFailures(): bool
     {
         return $this->failed;
+    }
+
+    private function check(int $key): void
+    {
+        [$task, $process, $lock, $begin, $refreshAt] = $this->running[$key];
+
+        if ($process->isRunning()) {
+            if (microtime(true) >= $refreshAt) {
+                $this->running[$key][4] = $this->refresh($task, $lock);
+            }
+
+            return;
+        }
+
+        unset($this->running[$key]);
+        $this->release($task, $lock);
+
+        if (0 === $process->getExitCode()) {
+            $this->logger->info('Scheduled task {task} finished in {duration}s', [
+                'task'     => $task->name,
+                'duration' => self::duration($begin),
+            ]);
+
+            return;
+        }
+
+        $this->fail($task, $process->getExitCode(), $begin);
     }
 
     /**

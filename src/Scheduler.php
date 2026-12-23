@@ -26,7 +26,7 @@ use Symfony\Contracts\Cache\CacheInterface;
  */
 final class Scheduler
 {
-    private const string NAME = 'scheduler';
+    public const string NAME = 'scheduler';
 
     private readonly MessageGenerator $generator;
 

@@ -68,6 +68,16 @@ final class LaminasCliTest extends TestCase
         self::assertFileExists($this->project . '/marker');
     }
 
+    public function testItListsAnIntervalFromTheStoredState(): void
+    {
+        $list = new Process([PHP_BINARY, $this->project . '/vendor/bin/laminas', 'schedule:list'], '/');
+
+        self::assertStringContainsString('~ estimated', $list->mustRun()->getOutput());
+        self::assertDirectoryDoesNotExist($this->project . '/state');
+        self::assertSame(0, $this->runSchedule());
+        self::assertMatchesRegularExpression('/\| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d /', $list->mustRun()->getOutput());
+    }
+
     public function testItWorksUntilItIsStopped(): void
     {
         $process = new Process([PHP_BINARY, $this->project . '/vendor/bin/laminas', 'schedule:work'], '/', null, null, 20);

@@ -45,6 +45,17 @@ final class FilesystemStorageTest extends TestCase
         self::assertFalse($this->storage()->cache('b')->hasItem('k'));
     }
 
+    public function testItTellsWhetherANamespaceExistsWithoutCreatingIt(): void
+    {
+        self::assertFalse($this->storage()->hasNamespace('a'));
+        self::assertDirectoryDoesNotExist($this->dir);
+
+        $this->storage()->cache('a');
+
+        self::assertTrue($this->storage()->hasNamespace('a'));
+        self::assertFalse($this->storage()->hasNamespace('b'));
+    }
+
     private function storage(): FilesystemStorage
     {
         return new FilesystemStorage(new SchedulerConfig([
